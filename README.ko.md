@@ -190,7 +190,7 @@ VS Code에서 `vscode-extension` 폴더를 열고 F5를 누르면 개발용 창�
 ### 릴리스
 
 1. `vscode-extension/package.json`, `cli/package.json`, `chrome-extension/manifest.json`의 버전을 같은 값으로 올립니다.
-2. `npm run screenshots`를 실행해 README의 그림을 현재 버전 화면으로 다시 찍습니다(Chrome 필요).
+2. 화면에 보이는 것(사이드바, 검색, 승인 화면, 터미널 플레이어)이 바뀌었다면 `npm run screenshots`로 README의 그림을 다시 찍고(Chrome 필요) 달라진 그림만 커밋합니다. UI가 그대로면 건너뜁니다.
 3. 그 버전의 태그(`v0.5.0` 형식)를 푸시합니다. GitHub Actions가 파일들과 `bside update`가 쓰는 체크섬 목록을 만들어 릴리스에 첨부합니다.
 
 ## 라이선스와 감사의 말

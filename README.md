@@ -190,7 +190,7 @@ Open the `vscode-extension` folder in VS Code and press F5 to run the extension 
 ### Releasing
 
 1. Set the same version in `vscode-extension/package.json`, `cli/package.json` and `chrome-extension/manifest.json`.
-2. Run `npm run screenshots` so the pictures in the READMEs show the current version (it needs Chrome).
+2. If anything visible changed (the sidebar, search, the approval screen, the terminal player), run `npm run screenshots` to retake the pictures in the READMEs (it needs Chrome) and commit the ones that differ. Skip this when the UI is unchanged.
 3. Push a tag for that version (for example `v0.5.0`). GitHub Actions builds the files and the checksum list `bside update` relies on, and attaches them to the release.
 
 ## License and acknowledgements

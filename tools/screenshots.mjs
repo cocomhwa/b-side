@@ -1,5 +1,5 @@
-// Takes the pictures the READMEs show, from the previews, so that they always
-// match the current version. Run it before a release:
+// Takes the pictures the READMEs show, from the previews. Run it when something
+// visible changed (not for every release), and commit the pictures that differ:
 //
 //   npm run screenshots
 //
