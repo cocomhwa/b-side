@@ -1,7 +1,7 @@
 {
   "name": "b-side",
   "displayName": "B-Side",
-  "description": "사이드바에서 YouTube Music을 조작하는 리모컨. Chrome에서 재생 중인 YouTube Music과 연결됩니다 (비공식).",
+  "description": "YouTube Music in your sidebar: a remote for YouTube Music running in Chrome (unofficial).",
   "version": "0.1.0",
   "publisher": "cocomhwa",
   "private": true,

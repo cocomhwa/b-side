@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "B-Side Bridge",
   "version": "0.1.0",
-  "description": "YouTube Music 재생 상태를 이 컴퓨터의 VS Code(B-Side 익스텐션)와 주고받습니다. 외부 서버로는 아무것도 보내지 않습니다.",
+  "description": "Connects YouTube Music to the B-Side extension in VS Code on this computer. Nothing is sent to any outside server.",
   "minimum_chrome_version": "116",
   "permissions": [
     "storage"

@@ -1,110 +1,114 @@
 # B-Side
 
-**YouTube Music in your sidebar.** Chrome에서 실행 중인 YouTube Music(웹 앱)을 VS Code 사이드바에서 조작합니다.
-음악은 Chrome이 재생하고, VS Code는 리모컨 역할을 합니다.
+**English** | [한국어](README.ko.md)
 
-> 이 프로젝트는 Google 또는 YouTube와 관련이 없는 개인 프로젝트입니다. YouTube Music은 Google LLC의 상표입니다.
+**YouTube Music in your sidebar.** B-Side lets you control YouTube Music (the web app running in Chrome) from the VS Code sidebar.
+Chrome plays the music; VS Code is the remote.
 
-<img src="docs/screenshot.png" alt="VS Code 사이드바에 표시된 플레이어, 다음 곡, 재생목록" width="300">
+> This is a personal project and is not affiliated with Google or YouTube. YouTube Music is a trademark of Google LLC.
 
-## 기능
+<img src="docs/screenshot.png" alt="The player, up-next list and playlists in the VS Code sidebar" width="300">
 
-- 지금 재생 중: 앨범아트, 제목/아티스트/앨범, 좋아요, 탐색, 이전/재생/다음, 셔플, 반복, 볼륨
-- 다음 곡: 큐와 자동재생 곡 표시, 클릭해서 이동, 우클릭으로 큐에서 삭제
-- 재생목록: 내 라이브러리의 재생목록을 클릭해서 재생
-- 검색: 노래를 찾아 바로 재생하거나 "다음에 재생"으로 큐에 추가
-- 상태바: 사이드바를 닫아도 현재 곡과 재생 버튼 표시
-- 명령 팔레트: `B-Side:` 로 시작하는 명령 (단축키는 직접 지정)
-- VS Code 창을 여러 개 열어도 모든 창이 같은 플레이어를 보여줍니다.
+The interface is currently in Korean.
 
-## 구조
+## Features
+
+- Now playing: album art, title / artist / album, like, seek, previous / play / next, shuffle, repeat, volume
+- Up next: the queue and autoplay songs; click to jump, right-click to remove from the queue
+- Playlists: click a playlist from your library to play it
+- Search: find a song and play it right away, or add it with "Play next"
+- Status bar: the current song and playback buttons, even with the sidebar closed
+- Command palette: commands starting with `B-Side:` (bind your own shortcuts)
+- Several VS Code windows all show the same player.
+
+## How it works
 
 ```
-YouTube Music (Chrome 웹 앱)
-   │  chrome-extension/   페이지 안에서 상태를 읽고 명령을 실행
+YouTube Music (Chrome web app)
+   │  chrome-extension/   reads the player state and runs commands inside the page
    │
-   │  WebSocket, 127.0.0.1 전용, 최초 1회 승인
+   │  WebSocket on 127.0.0.1 only, approved once
    ▼
 VS Code
-      vscode-extension/   사이드바, 상태바, 명령
+      vscode-extension/   sidebar, status bar, commands
 ```
 
-## 설치
+## Install
 
-두 가지를 설치해야 합니다. [Releases](../../releases) 페이지에서 최신 버전의 파일 두 개를 내려받으세요.
+You need two things. Download both files for the latest version from the [Releases](https://github.com/cocomhwa/b-side/releases) page.
 
-- `b-side-<버전>.vsix`: VS Code 익스텐션
-- `chrome-extension-<버전>.zip`: Chrome 확장 프로그램
+- `b-side-<version>.vsix`: the VS Code extension
+- `chrome-extension-<version>.zip`: the Chrome extension
 
-### 1. YouTube Music을 Chrome 앱으로 설치
+### 1. Install YouTube Music as a Chrome app
 
-Chrome에서 <https://music.youtube.com> 을 열고 로그인한 뒤, 주소창의 설치 아이콘(또는 메뉴 → 전송, 저장, 공유 → 페이지를 앱으로 설치)을 누릅니다. 일반 Chrome 탭에서 써도 동작합니다.
+Open <https://music.youtube.com> in Chrome, sign in, and click the install icon in the address bar (or menu → Cast, save, and share → Install page as app). A regular Chrome tab works too.
 
-### 2. Chrome 확장 프로그램 로드
+### 2. Load the Chrome extension
 
-1. `chrome-extension-<버전>.zip` 의 압축을 풉니다.
-2. Chrome에서 `chrome://extensions` 를 열고 오른쪽 위 **개발자 모드**를 켭니다.
-3. **압축해제된 확장 프로그램을 로드합니다**를 누르고 압축을 푼 폴더를 선택합니다.
-4. YouTube Music이 이미 열려 있었다면 창을 새로고침합니다.
+1. Unzip `chrome-extension-<version>.zip`.
+2. Open `chrome://extensions` in Chrome and turn on **Developer mode** (top right).
+3. Click **Load unpacked** and choose the unzipped folder.
+4. If YouTube Music was already open, reload that window.
 
-### 3. VS Code 익스텐션 설치
+### 3. Install the VS Code extension
 
 ```bash
-code --install-extension b-side-<버전>.vsix
+code --install-extension b-side-<version>.vsix
 ```
 
-또는 VS Code의 확장 보기에서 `…` → **VSIX에서 설치**를 선택합니다.
+Or, in the Extensions view, choose `…` → **Install from VSIX**.
 
-### 4. 연결 승인 (최초 1회)
+### 4. Approve the connection (once)
 
-YouTube Music을 연 상태에서 VS Code 사이드바의 B-Side 아이콘을 누르면 4자리 코드가 보입니다. Chrome의 확장 프로그램 아이콘에 같은 숫자가 표시되어 있으면 **허용**을 누릅니다.
+With YouTube Music open, click the B-Side icon in the VS Code activity bar. A 4-digit code appears. If the Chrome extension icon shows the same number, click **허용** (Allow).
 
-<img src="docs/screenshot-pairing.png" alt="연결 승인 화면" width="300">
+<img src="docs/screenshot-pairing.png" alt="The connection approval screen" width="300">
 
-## 보안
+## Security
 
-- 통신은 이 컴퓨터 안(`127.0.0.1`)에서만 이루어집니다. 외부 서버로 보내는 데이터는 없습니다.
-- Google 로그인 정보는 Chrome 밖으로 나가지 않습니다. VS Code가 받는 것은 곡 정보와 재생 상태뿐입니다.
-- 재생목록과 검색은 YouTube Music 페이지 안에서 페이지 자신의 세션으로 요청합니다. 쿠키를 꺼내 저장하거나 전달하지 않습니다.
-- 다른 웹 페이지나 프로그램이 연결하지 못하도록, 연결 요청의 출처를 확인하고 최초 연결 때 사용자의 승인을 받습니다. 승인 후에는 OS 키체인(VS Code SecretStorage)에 저장된 토큰으로 확인합니다.
-- 사이드바는 곡 제목 같은 외부 문자열을 HTML로 해석하지 않으며, 스크립트는 익스텐션 자신의 것만, 이미지는 Google 썸네일 서버의 것만 불러옵니다.
+- All communication stays on this computer (`127.0.0.1`). Nothing is sent to any outside server.
+- Your Google sign-in never leaves Chrome. VS Code only receives song information and playback state.
+- Playlists and search are requested inside the YouTube Music page, using the page's own session. Cookies are never extracted, stored or passed on.
+- To keep other web pages and programs out, the origin of each connection is checked and the first connection must be approved by you. After that, a token kept in the OS keychain (VS Code SecretStorage) is used.
+- The sidebar never interprets outside text such as song titles as HTML. It loads scripts only from the extension itself and images only from Google's artwork servers.
 
-## 알아둘 점
+## Good to know
 
-- YouTube Music의 공식 API가 아니라 웹 페이지 내부 구조에 의존합니다. YouTube Music이 개편되면 일부 기능이 동작하지 않을 수 있고, 그때는 `chrome-extension/inject.js` 를 고쳐야 합니다.
-- 페이지 내부에 접근하지 못하면 "제한 모드"로 떨어져 재생/정지/이동/볼륨만 동작합니다. YouTube Music 창을 새로고침하면 대부분 해결됩니다.
-- 큐 순서 변경(드래그)은 아직 없습니다.
-- macOS에서 개발했습니다. "앱 열기" 버튼은 macOS에서만 Chrome 웹 앱을 직접 찾아 열고, 다른 OS에서는 기본 브라우저로 엽니다.
+- B-Side does not use an official YouTube Music API; it relies on the internals of the web page. When YouTube Music changes, some features may stop working until `chrome-extension/inject.js` is updated.
+- If the page internals cannot be reached, B-Side falls back to a limited mode where only play / pause / skip / volume work. Reloading the YouTube Music window usually fixes it.
+- Reordering the queue by dragging is not supported yet.
+- Developed on macOS. The "앱 열기" (Open app) button finds and opens the Chrome web app directly only on macOS; on other systems it opens the default browser.
 
-## 개발
+## Development
 
 ```bash
 cd vscode-extension && npm install && npm test
 ```
 
-테스트는 세 가지입니다.
+There are three test suites.
 
-- `vscode-extension/test/hub.test.mjs`: 연결 계층. 가짜 Chrome 확장 프로그램으로 승인, 명령 왕복, 여러 창, 창 종료 시 인계를 확인합니다.
-- `vscode-extension/test/activate.test.mjs`: `vscode` 모듈 대역으로 익스텐션 전체를 구동합니다.
-- `tools/test-inject.mjs`: 페이지 스크립트를 모의 YouTube Music 페이지에서 실행합니다. 실제 YouTube Music의 변경은 잡아내지 못합니다.
+- `vscode-extension/test/hub.test.mjs`: the connection layer. A fake Chrome extension is used to check approval, command round trips, several windows, and hand-over when a window closes.
+- `vscode-extension/test/activate.test.mjs`: runs the whole extension against a stand-in for the `vscode` module.
+- `tools/test-inject.mjs`: runs the page script against a simulated YouTube Music page. It cannot detect changes in the real YouTube Music.
 
-설치 파일을 직접 만들려면:
+To build the installable file yourself:
 
 ```bash
 cd vscode-extension && npm run package
 ```
 
-사이드바 화면만 브라우저에서 보려면 `vscode-extension` 폴더를 정적 서버로 띄우고 `/test/preview.html?state=playing` 을 엽니다 (`playing`, `empty`, `waiting`, `pairing`, `search`, `limited`, `&theme=light`).
+To look at the sidebar UI in a browser, serve the `vscode-extension` folder with any static server and open `/test/preview.html?state=playing` (`playing`, `empty`, `waiting`, `pairing`, `search`, `limited`, `&theme=light`).
 
-VS Code에서 `vscode-extension` 폴더를 열고 F5를 누르면 개발용 창에서 바로 실행할 수 있습니다.
+Open the `vscode-extension` folder in VS Code and press F5 to run the extension in a development window.
 
-### 릴리스
+### Releasing
 
-`vscode-extension/package.json` 과 `chrome-extension/manifest.json` 의 버전을 같은 값으로 올리고, 그 버전의 태그(`v0.1.0` 형식)를 푸시하면 GitHub Actions가 두 파일을 빌드해 릴리스에 첨부합니다.
+Set the same version in `vscode-extension/package.json` and `chrome-extension/manifest.json`, then push a tag for that version (for example `v0.1.0`). GitHub Actions builds both files and attaches them to the release.
 
-## 라이선스와 감사의 말
+## License and acknowledgements
 
-[GPL-3.0](LICENSE)으로 배포합니다.
+Distributed under [GPL-3.0](LICENSE).
 
-- YouTube Music 페이지의 플레이어에 접근하는 방식은 [YouTube Music Desktop App](https://github.com/ytmdesktop/ytmdesktop)(GPL-3.0)의 접근 방식을 따랐습니다.
-- 아이콘 모양은 Google의 [Material Icons](https://github.com/google/material-design-icons)(Apache License 2.0)를 사용했습니다.
+- The way B-Side reaches the player inside the YouTube Music page follows the approach of [YouTube Music Desktop App](https://github.com/ytmdesktop/ytmdesktop) (GPL-3.0).
+- Icon shapes are from Google's [Material Icons](https://github.com/google/material-design-icons) (Apache License 2.0).
