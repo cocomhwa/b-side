@@ -23,5 +23,11 @@
   "view.player": "Player",
   "config.port": "Local port used to talk to the Chrome extension. If you change it, set the same value in the Chrome extension's popup.",
   "config.statusBar": "Show the current song and playback buttons in the status bar.",
-  "config.queuePreviewCount": "Number of songs shown under \"Up next\" before \"Show more\" is clicked."
+  "config.queuePreviewCount": "Number of songs shown under \"Up next\" before \"Show more\" is clicked.",
+  "command.changeLanguage": "Change Language",
+  "config.language": "Language of the B-Side sidebar and its notifications. Command names in the Command Palette and the descriptions on this page always follow VS Code's display language.",
+  "config.language.autoLabel": "Auto",
+  "config.language.auto": "Follow VS Code's display language.",
+  "config.language.en": "Always English.",
+  "config.language.ko": "Always Korean."
 }

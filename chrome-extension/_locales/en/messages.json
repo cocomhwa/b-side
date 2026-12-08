@@ -58,5 +58,11 @@
   },
   "portHint": {
     "message": "Must match the bside.port setting in VS Code. Communication stays on this computer (127.0.0.1)."
+  },
+  "languageLabel": {
+    "message": "Language"
+  },
+  "languageAuto": {
+    "message": "Auto (Chrome's language)"
   }
 }

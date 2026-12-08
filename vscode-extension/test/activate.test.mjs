@@ -60,17 +60,14 @@ const Uri = {
   joinPath: (base, ...parts) => Uri.parse([base.path, ...parts].join('/')),
 };
 
-// Stands in for vscode.l10n.t: looks the English text up in the real Korean
-// bundle when the language is Korean, then fills in {0}, {1}, …
-const koreanBundle = JSON.parse(readFileSync(new URL('../l10n/bundle.l10n.ko.json', import.meta.url), 'utf8'));
-function translate(message, ...args) {
-  const template = language === 'ko' ? (koreanBundle[message] ?? message) : message;
-  return template.replace(/\{(\d+)\}/g, (match, index) => (index in args ? String(args[index]) : match));
-}
+const settingValues = { port };
+const configurationChanged = emitter();
+let quickPickAnswer = () => undefined;
+const quickPicks = [];
 
 const vscode = {
   Uri,
-  l10n: { t: translate },
+  ConfigurationTarget: { Global: 1, Workspace: 2 },
   StatusBarAlignment: { Left: 1, Right: 2 },
   window: {
     state: { focused: true },
@@ -90,11 +87,21 @@ const vscode = {
       return answerPairing;
     },
     showWarningMessage: async () => undefined,
+    showQuickPick: async (items, options) => {
+      quickPicks.push({ items: JSON.parse(JSON.stringify(items)), options });
+      return quickPickAnswer(items);
+    },
     setStatusBarMessage: (message) => infoMessages.push({ status: message }),
   },
   workspace: {
-    getConfiguration: () => ({ get: (key, fallback) => (key === 'port' ? port : fallback) }),
-    onDidChangeConfiguration: () => ({ dispose() {} }),
+    getConfiguration: (section) => ({
+      get: (key, fallback) => (key in settingValues ? settingValues[key] : fallback),
+      update: async (key, value) => {
+        settingValues[key] = value;
+        configurationChanged.fire({ affectsConfiguration: (name) => name === `${section}.${key}` });
+      },
+    }),
+    onDidChangeConfiguration: configurationChanged,
   },
   commands: {
     registerCommand: (id, handler) => {
@@ -328,6 +335,49 @@ await step('the sidebar page is created in the display language', async () => {
   assert.match(html, /<html lang="en">/);
   assert.ok(html.indexOf('strings.js') < html.indexOf('main.js'), 'strings must load before the UI script');
   language = 'en';
+});
+
+await step('the language can be chosen, and the change applies at once', async () => {
+  // A stand-in sidebar we can watch being rebuilt.
+  const webview = { options: null, html: '', cspSource: 'x:', asWebviewUri: (uri) => `x:${uri.path}`, onDidReceiveMessage: () => undefined, postMessage: async (message) => webviewPosts.push(JSON.parse(JSON.stringify(message))) };
+  provider.resolveWebviewView({ webview, visible: true, onDidDispose: () => undefined });
+  assert.match(webview.html, /<html lang="en">/);
+  const previous = statusItems.find((i) => i.command === 'bside.previous');
+  assert.equal(previous.tooltip, 'Previous song');
+
+  // Pick Korean from the "Change Language" list while VS Code itself is English.
+  quickPickAnswer = (items) => items.find((item) => item.value === 'ko');
+  await registered.get('bside.changeLanguage')();
+  assert.deepEqual(quickPicks.at(-1).items.map((i) => [i.value, i.label]), [['auto', 'Auto'], ['en', 'English'], ['ko', '한국어']]);
+  assert.match(quickPicks.at(-1).items[0].description, /Follow VS Code \(English\).*current/);
+  assert.equal(settingValues.language, 'ko');
+  assert.match(webview.html, /<html lang="ko">/, 'the sidebar was not rebuilt in Korean');
+  assert.equal(previous.tooltip, '이전 곡');
+  assert.equal(statusItems.find((i) => i.command === 'bside.playPause').tooltip, '일시정지');
+
+  // The list itself is now in Korean and marks the current choice.
+  quickPickAnswer = (items) => items.find((item) => item.value === 'en');
+  language = 'ko';
+  await registered.get('bside.changeLanguage')();
+  const shown = quickPicks.at(-1);
+  assert.equal(shown.options.title, 'B-Side 언어');
+  assert.equal(shown.items[0].label, '자동');
+  assert.match(shown.items[2].description, /현재/);
+
+  // "English" wins even though VS Code is set to Korean.
+  assert.equal(settingValues.language, 'en');
+  assert.match(webview.html, /<html lang="en">/);
+  assert.equal(previous.tooltip, 'Previous song');
+
+  // Cancelling the list changes nothing; "auto" goes back to following VS Code.
+  quickPickAnswer = () => undefined;
+  await registered.get('bside.changeLanguage')();
+  assert.equal(settingValues.language, 'en');
+  quickPickAnswer = (items) => items.find((item) => item.value === 'auto');
+  await registered.get('bside.changeLanguage')();
+  assert.match(webview.html, /<html lang="ko">/);
+  language = 'en';
+  delete settingValues.language;
 });
 
 await step('search results come back to the sidebar', async () => {

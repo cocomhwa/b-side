@@ -58,5 +58,11 @@
   },
   "portHint": {
     "message": "VS Code 설정의 bside.port와 같은 값이어야 합니다. 이 컴퓨터(127.0.0.1) 안에서만 통신합니다."
+  },
+  "languageLabel": {
+    "message": "언어"
+  },
+  "languageAuto": {
+    "message": "자동 (Chrome 언어)"
   }
 }

@@ -117,6 +117,22 @@ h1 {
   background: var(--bg-soft);
 }
 
+.row.plain {
+  margin-top: 10px;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.row select {
+  margin-left: auto;
+  padding: 4px 6px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
 .hint {
   margin: 8px 0 0;
   color: var(--muted);

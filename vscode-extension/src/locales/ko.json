@@ -34,5 +34,10 @@
   "Play": "재생",
   "Pause": "일시정지",
   "Next song": "다음 곡",
-  "Open the B-Side sidebar": "B-Side 사이드바 열기"
+  "Open the B-Side sidebar": "B-Side 사이드바 열기",
+  "Auto": "자동",
+  "Follow VS Code ({0})": "VS Code 언어를 따름 ({0})",
+  "current": "현재",
+  "B-Side language": "B-Side 언어",
+  "Choose the language for the sidebar and notifications": "사이드바와 알림에 쓸 언어를 고르세요"
 }

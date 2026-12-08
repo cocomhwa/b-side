@@ -28,7 +28,6 @@
     "Other"
   ],
   "main": "./dist/extension.js",
-  "l10n": "./l10n",
   "activationEvents": [
     "onStartupFinished"
   ],
@@ -125,6 +124,11 @@
         "category": "B-Side"
       },
       {
+        "command": "bside.changeLanguage",
+        "title": "%command.changeLanguage%",
+        "category": "B-Side"
+      },
+      {
         "command": "bside.showLog",
         "title": "%command.showLog%",
         "category": "B-Side"
@@ -181,6 +185,11 @@
           "command": "bside.showLog",
           "when": "view == bside.player",
           "group": "2_conn@2"
+        },
+        {
+          "command": "bside.changeLanguage",
+          "when": "view == bside.player",
+          "group": "3_settings@1"
         }
       ],
       "webview/context": [
@@ -242,6 +251,26 @@
           "minimum": 1024,
           "maximum": 65535,
           "description": "%config.port%"
+        },
+        "bside.language": {
+          "type": "string",
+          "default": "auto",
+          "enum": [
+            "auto",
+            "en",
+            "ko"
+          ],
+          "enumItemLabels": [
+            "%config.language.autoLabel%",
+            "English",
+            "한국어"
+          ],
+          "enumDescriptions": [
+            "%config.language.auto%",
+            "%config.language.en%",
+            "%config.language.ko%"
+          ],
+          "description": "%config.language%"
         },
         "bside.statusBar": {
           "type": "boolean",

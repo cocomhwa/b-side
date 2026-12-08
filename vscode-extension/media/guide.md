@@ -26,4 +26,5 @@ B-Side controls YouTube Music running in Chrome from VS Code. Chrome plays the m
 - **The sidebar only says "Open YouTube Music"**: reload the YouTube Music window and check the status in the Chrome extension's popup.
 - **You see a "limited mode" notice**: reload the YouTube Music window. Windows that were open before the extension was loaded cannot use every feature.
 - **Port conflict**: change the VS Code setting `bside.port` and the port in the Chrome extension's popup to the same new value.
+- **To change the language**: run **B-Side: Change Language** from the Command Palette.
 - **To start the connection over**: run **B-Side: Reset Chrome Extension Connection** from the Command Palette.

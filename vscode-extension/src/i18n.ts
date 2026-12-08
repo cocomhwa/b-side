@@ -1,11 +1,40 @@
-// Text shown by the extension follows VS Code's display language.
-// English is the source; Korean lives in l10n/bundle.l10n.ko.json.
+// Text shown by the extension. English is the source; Korean translations are
+// in locales/ko.json, keyed by the English sentence.
+//
+// The language is the `bside.language` setting. On "auto" it follows VS Code's
+// display language. (Command names and setting descriptions come from
+// package.nls*.json and always follow VS Code's display language; an extension
+// cannot change those.)
 
 import * as vscode from 'vscode';
+import korean from './locales/ko.json';
 
-/** The two languages the sidebar itself ships with. */
-export function uiLanguage(): 'en' | 'ko' {
+export type Language = 'en' | 'ko';
+export type LanguageChoice = 'auto' | Language;
+
+const KOREAN: Record<string, string> = korean;
+
+/** What the user picked: a language, or "auto". */
+export function languageChoice(): LanguageChoice {
+  const value = vscode.workspace.getConfiguration('bside').get<string>('language', 'auto');
+  return value === 'en' || value === 'ko' ? value : 'auto';
+}
+
+/** The language VS Code itself is displayed in, narrowed to the two we ship. */
+export function editorLanguage(): Language {
   return vscode.env.language.toLowerCase().startsWith('ko') ? 'ko' : 'en';
+}
+
+/** The language B-Side is shown in right now. */
+export function uiLanguage(): Language {
+  const choice = languageChoice();
+  return choice === 'auto' ? editorLanguage() : choice;
+}
+
+/** Translates an English sentence into the current language and fills in {0}, {1}, … */
+export function t(message: string, ...args: Array<string | number>): string {
+  const template = uiLanguage() === 'ko' ? (KOREAN[message] ?? message) : message;
+  return template.replace(/\{(\d+)\}/g, (match, index) => (index in args ? String(args[Number(index)]) : match));
 }
 
 /**
@@ -13,7 +42,6 @@ export function uiLanguage(): 'en' | 'ko' {
  * sentence. Codes are documented where they are thrown (link.ts, inject.js).
  */
 export function errorText(code: string): string {
-  const t = vscode.l10n.t;
   switch (code) {
     case 'not_connected':
       return t('Not connected to YouTube Music.');

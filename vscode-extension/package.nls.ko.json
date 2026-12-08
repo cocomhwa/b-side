@@ -23,5 +23,11 @@
   "view.player": "플레이어",
   "config.port": "Chrome 확장 프로그램과 통신하는 로컬 포트입니다. 바꾸면 Chrome 확장 프로그램 팝업에서도 같은 값으로 맞춰야 합니다.",
   "config.statusBar": "하단 상태바에 현재 곡과 재생 버튼을 표시합니다.",
-  "config.queuePreviewCount": "'다음 곡' 목록에서 '더 보기'를 누르기 전에 보여줄 곡 수입니다."
+  "config.queuePreviewCount": "'다음 곡' 목록에서 '더 보기'를 누르기 전에 보여줄 곡 수입니다.",
+  "command.changeLanguage": "언어 변경",
+  "config.language": "B-Side 사이드바와 알림에 쓸 언어입니다. 명령 팔레트의 명령 이름과 이 설정 화면의 설명은 항상 VS Code의 표시 언어를 따릅니다.",
+  "config.language.autoLabel": "자동",
+  "config.language.auto": "VS Code의 표시 언어를 따릅니다.",
+  "config.language.en": "항상 영어로 표시합니다.",
+  "config.language.ko": "항상 한국어로 표시합니다."
 }

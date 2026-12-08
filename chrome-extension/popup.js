@@ -1,22 +1,53 @@
 const DEFAULT_PORT = 47821;
 
-// Text comes from _locales/<language>/messages.json, following Chrome's language.
-const t = (key, ...args) => chrome.i18n.getMessage(key, args);
-
 const dot = document.getElementById('dot');
 const headline = document.getElementById('headline');
 const detail = document.getElementById('detail');
 const code = document.getElementById('code');
 const warning = document.getElementById('warning');
 const portInput = document.getElementById('port');
+const languageSelect = document.getElementById('language');
 
-document.documentElement.lang = chrome.i18n.getUILanguage();
-headline.textContent = t('checking');
-document.getElementById('port-label').textContent = t('portLabel');
-document.getElementById('save').textContent = t('saveButton');
-document.getElementById('port-hint').textContent = t('portHint');
+// ------------------------------------------------------------------- text
+//
+// Text lives in _locales/<language>/messages.json. chrome.i18n can only follow
+// Chrome's own language, so to let the language be chosen here the popup reads
+// those same files itself.
+
+let messages = {};
+let lastStatus;
+
+function resolveLanguage(choice) {
+  if (choice === 'en' || choice === 'ko') return choice;
+  return chrome.i18n.getUILanguage().toLowerCase().startsWith('ko') ? 'ko' : 'en';
+}
+
+async function loadLanguage(choice) {
+  const language = resolveLanguage(choice);
+  const response = await fetch(chrome.runtime.getURL(`_locales/${language}/messages.json`));
+  messages = await response.json();
+  document.documentElement.lang = language;
+}
+
+/** Looks up a message and fills in $1, $2, … */
+function t(key, ...args) {
+  const entry = messages[key];
+  if (!entry) return key;
+  return entry.message.replace(/\$(\d)/g, (match, index) => (args[index - 1] !== undefined ? String(args[index - 1]) : match));
+}
+
+function renderStaticText() {
+  document.getElementById('port-label').textContent = t('portLabel');
+  document.getElementById('save').textContent = t('saveButton');
+  document.getElementById('port-hint').textContent = t('portHint');
+  document.getElementById('language-label').textContent = t('languageLabel');
+  document.getElementById('language-auto').textContent = t('languageAuto');
+}
+
+// ----------------------------------------------------------------- status
 
 function render(status) {
+  lastStatus = status;
   dot.className = 'dot';
   code.hidden = true;
   warning.hidden = true;
@@ -71,6 +102,8 @@ async function refresh() {
   }
 }
 
+// --------------------------------------------------------------- controls
+
 document.getElementById('save').addEventListener('click', async () => {
   const port = Number(portInput.value);
   if (!Number.isInteger(port) || port < 1024 || port > 65535) {
@@ -85,9 +118,24 @@ document.getElementById('save').addEventListener('click', async () => {
   }
 });
 
-chrome.storage.local.get(['port']).then((stored) => {
-  portInput.value = String(Number(stored.port) || DEFAULT_PORT);
+languageSelect.addEventListener('change', async () => {
+  const choice = languageSelect.value;
+  await chrome.storage.local.set({ language: choice });
+  await loadLanguage(choice);
+  renderStaticText();
+  if (lastStatus !== undefined) render(lastStatus);
 });
 
-refresh();
-setInterval(refresh, 1000);
+async function start() {
+  const stored = await chrome.storage.local.get(['port', 'language']);
+  portInput.value = String(Number(stored.port) || DEFAULT_PORT);
+  const choice = stored.language === 'en' || stored.language === 'ko' ? stored.language : 'auto';
+  languageSelect.value = choice;
+  await loadLanguage(choice);
+  headline.textContent = t('checking');
+  renderStaticText();
+  await refresh();
+  setInterval(refresh, 1000);
+}
+
+start();

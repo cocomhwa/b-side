@@ -1,6 +1,7 @@
 // Previous / play-pause / next and the current song in the status bar.
 
 import * as vscode from 'vscode';
+import { t } from './i18n';
 import { Session } from './protocol';
 
 const MAX_LABEL = 44;
@@ -12,6 +13,7 @@ export class StatusBar implements vscode.Disposable {
   private readonly title: vscode.StatusBarItem;
   private enabled = true;
   private session: Session | null = null;
+  private playing = false;
 
   constructor() {
     const item = (priority: number, command: string, text: string, tooltip: string) => {
@@ -21,11 +23,19 @@ export class StatusBar implements vscode.Disposable {
       created.tooltip = tooltip;
       return created;
     };
-    const t = vscode.l10n.t;
-    this.previous = item(-1000, 'bside.previous', '$(chevron-left)', t('Previous song'));
-    this.toggle = item(-1001, 'bside.playPause', '$(play)', t('Play'));
-    this.next = item(-1002, 'bside.next', '$(chevron-right)', t('Next song'));
-    this.title = item(-1003, 'bside.player.focus', '', t('Open the B-Side sidebar'));
+    this.previous = item(-1000, 'bside.previous', '$(chevron-left)', '');
+    this.toggle = item(-1001, 'bside.playPause', '$(play)', '');
+    this.next = item(-1002, 'bside.next', '$(chevron-right)', '');
+    this.title = item(-1003, 'bside.player.focus', '', '');
+    this.relocalize();
+  }
+
+  /** Sets the tooltips in the current language. Called again when the language changes. */
+  relocalize(): void {
+    this.previous.tooltip = t('Previous song');
+    this.next.tooltip = t('Next song');
+    this.setPlaying(this.playing);
+    this.render();
   }
 
   setEnabled(enabled: boolean): void {
@@ -40,8 +50,9 @@ export class StatusBar implements vscode.Disposable {
 
   /** Called on every progress tick; only the play/pause icon can change. */
   setPlaying(playing: boolean): void {
+    this.playing = playing;
     this.toggle.text = playing ? '$(debug-pause)' : '$(play)';
-    this.toggle.tooltip = playing ? vscode.l10n.t('Pause') : vscode.l10n.t('Play');
+    this.toggle.tooltip = playing ? t('Pause') : t('Play');
   }
 
   private render(): void {
@@ -58,7 +69,7 @@ export class StatusBar implements vscode.Disposable {
     const plain = label.replace(/\$\(/g, '$ (');
     this.title.text = `$(music) ${plain.length > MAX_LABEL ? plain.slice(0, MAX_LABEL - 1) + '…' : plain}`;
     const lines = [track.title, track.artist, track.album].filter(Boolean);
-    this.title.tooltip = lines.join('\n');
+    this.title.tooltip = `${lines.join('\n')}\n\n${t('Open the B-Side sidebar')}`;
     for (const item of items) item.show();
   }
 

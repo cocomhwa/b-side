@@ -9,7 +9,7 @@ Chrome plays the music; VS Code is the remote.
 
 <img src="docs/screenshot.png" alt="The player, up-next list and playlists in the VS Code sidebar" width="300">
 
-The interface follows VS Code's display language: English, or Korean when VS Code is set to Korean. The Chrome extension's popup follows Chrome's language in the same way.
+Available in English and Korean. See [Language](#language).
 
 ## Features
 
@@ -20,6 +20,17 @@ The interface follows VS Code's display language: English, or Korean when VS Cod
 - Status bar: the current song and playback buttons, even with the sidebar closed
 - Command palette: commands starting with `B-Side:` (bind your own shortcuts)
 - Several VS Code windows all show the same player.
+
+## Language
+
+B-Side comes in English and Korean. By default it follows VS Code's display language; to pick one yourself:
+
+- run **B-Side: Change Language** from the Command Palette, or choose it from the `…` menu at the top of the sidebar, or
+- set `bside.language` to `auto`, `en` or `ko` in Settings.
+
+The change applies immediately. It covers the sidebar, notifications, the status bar and the setup guide. Command names in the Command Palette and setting descriptions always follow VS Code's own display language; an extension cannot change those.
+
+The Chrome extension's popup has its own **Language** selector at the bottom (default: Chrome's language).
 
 ## How it works
 
@@ -86,10 +97,11 @@ With YouTube Music open, click the B-Side icon in the VS Code activity bar. A 4-
 cd vscode-extension && npm install && npm test
 ```
 
-There are three test suites.
+There are four test suites.
 
 - `vscode-extension/test/hub.test.mjs`: the connection layer. A fake Chrome extension is used to check approval, command round trips, several windows, and hand-over when a window closes.
 - `vscode-extension/test/activate.test.mjs`: runs the whole extension against a stand-in for the `vscode` module.
+- `vscode-extension/test/i18n.test.mjs`: fails when a piece of text exists in one language only.
 - `tools/test-inject.mjs`: runs the page script against a simulated YouTube Music page. It cannot detect changes in the real YouTube Music.
 
 To build the installable file yourself:
@@ -98,7 +110,10 @@ To build the installable file yourself:
 cd vscode-extension && npm run package
 ```
 
-To look at the sidebar UI in a browser, serve the `vscode-extension` folder with any static server and open `/test/preview.html?state=playing` (`playing`, `empty`, `waiting`, `pairing`, `search`, `limited`, `&theme=light`).
+To look at the UI in a browser, serve the repository root with any static server and open:
+
+- `/vscode-extension/test/preview.html?state=playing` for the sidebar (`playing`, `empty`, `waiting`, `pairing`, `search`, `limited`, `error`; add `&lang=ko`, `&theme=light`)
+- `/tools/popup-preview.html?state=connected` for the Chrome popup (`connected`, `pairing`, `none`, `searching`, `limited`; add `&lang=ko`)
 
 Open the `vscode-extension` folder in VS Code and press F5 to run the extension in a development window.
 

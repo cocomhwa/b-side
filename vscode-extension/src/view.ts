@@ -82,6 +82,13 @@ export class PlayerView implements vscode.WebviewViewProvider {
     this.post({ type: 'config', config: { queuePreviewCount: this.host.queuePreviewCount(), port: this.host.port() } });
   }
 
+  /** Rebuilds the page so it comes up in the newly chosen language. */
+  reload(): void {
+    if (!this.view) return;
+    const media = vscode.Uri.joinPath(this.extensionUri, 'media');
+    this.view.webview.html = this.html(this.view.webview, media);
+  }
+
   async focusSearch(): Promise<void> {
     this.wantsSearchFocus = true;
     await vscode.commands.executeCommand(`${PlayerView.viewType}.focus`);

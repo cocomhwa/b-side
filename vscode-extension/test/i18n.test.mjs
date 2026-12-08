@@ -7,7 +7,8 @@ import vm from 'node:vm';
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const json = (path) => JSON.parse(read(path));
-const hasKorean = (text) => /[가-힣]/.test(text);
+// The language's own name ("한국어") is shown as-is in language pickers.
+const hasKorean = (text) => /[가-힣]/.test(text.replaceAll('한국어', ''));
 
 const results = [];
 function step(name, fn) {
@@ -47,9 +48,9 @@ step('package.json: every %key% exists in both languages', () => {
 });
 
 step('extension messages: every t(...) string has a Korean translation', () => {
-  const bundle = json('../l10n/bundle.l10n.ko.json');
+  const bundle = json('../src/locales/ko.json');
   const used = new Set();
-  for (const file of readdirSync(new URL('../src/', import.meta.url))) {
+  for (const file of readdirSync(new URL('../src/', import.meta.url)).filter((name) => name.endsWith('.ts'))) {
     const source = read(`../src/${file}`);
     assert.ok(!hasKorean(source), `${file} still contains Korean text`);
     for (const match of source.matchAll(/\bt\(\s*'((?:[^'\\]|\\.)*)'/g)) used.add(match[1].replace(/\\'/g, "'"));
@@ -57,8 +58,7 @@ step('extension messages: every t(...) string has a Korean translation', () => {
   assert.ok(used.size > 30, `found only ${used.size} strings`);
   for (const message of used) assert.ok(message in bundle, `no Korean translation for: ${message}`);
   for (const message of Object.keys(bundle)) assert.ok(used.has(message), `translation is no longer used: ${message}`);
-  samePlaceholders(Object.fromEntries([...used].map((m) => [m, m])), bundle, 'bundle.l10n.ko.json');
-  assert.equal(json('../package.json').l10n, './l10n');
+  samePlaceholders(Object.fromEntries([...used].map((m) => [m, m])), bundle, 'locales/ko.json');
 });
 
 step('sidebar: both languages define the same strings, and every one used exists', () => {

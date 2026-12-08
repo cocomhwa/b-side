@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import * as crypto from 'crypto';
-import { errorText, uiLanguage } from './i18n';
+import { editorLanguage, errorText, languageChoice, LanguageChoice, t, uiLanguage } from './i18n';
 import { httpsUrl, Link } from './link';
 import { openMusicApp } from './launcher';
 import { Playlist, SearchResult, Session } from './protocol';
@@ -20,7 +20,6 @@ interface MenuContext {
 }
 
 export function activate(context: vscode.ExtensionContext): void {
-  const t = vscode.l10n.t;
   const output = vscode.window.createOutputChannel('B-Side');
   const settings = () => vscode.workspace.getConfiguration('bside');
   const log = (message: string) => output.appendLine(`[${new Date().toLocaleTimeString()}] ${message}`);
@@ -46,10 +45,15 @@ export function activate(context: vscode.ExtensionContext): void {
 
   let link: Link | undefined;
   let playlists: PlaylistsState = {
-    items: withLiked(toPlaylists(context.globalState.get(PLAYLISTS_KEY))),
+    // Older versions cached their own "Liked Music" entry; it is added fresh below.
+    items: toPlaylists(context.globalState.get(PLAYLISTS_KEY)).filter(
+      (item) => !(item.id === LIKED_PLAYLIST_ID && !item.thumbnail && !item.subtitle),
+    ),
     loading: false,
     error: null,
   };
+  // What the sidebar shows: the library plus "Liked Music", named in the current language.
+  const shownPlaylists = (): PlaylistsState => ({ ...playlists, items: withLiked(playlists.items) });
   let playlistsLoaded = false;
   let promptedCode: string | null = null;
 
@@ -66,9 +70,9 @@ export function activate(context: vscode.ExtensionContext): void {
   async function refreshPlaylists(): Promise<void> {
     if (!link) return;
     playlists = { ...playlists, loading: true, error: null };
-    view.postPlaylists(playlists);
+    view.postPlaylists(shownPlaylists());
     try {
-      const items = withLiked(toPlaylists(await link.send('getPlaylists')));
+      const items = toPlaylists(await link.send('getPlaylists'));
       playlists = { items, loading: false, error: null };
       await context.globalState.update(PLAYLISTS_KEY, items);
     } catch (error) {
@@ -76,15 +80,15 @@ export function activate(context: vscode.ExtensionContext): void {
       playlists = {
         ...playlists,
         loading: false,
-        error: playlists.items.length > 1 ? null : t('Could not load playlists. {0}', errorText((error as Error).message)),
+        error: playlists.items.length > 0 ? null : t('Could not load playlists. {0}', errorText((error as Error).message)),
       };
     }
-    view.postPlaylists(playlists);
+    view.postPlaylists(shownPlaylists());
   }
 
   const view = new PlayerView(context.extensionUri, {
     session: () => link?.session ?? { link: 'starting', pairingCode: null, player: null, error: null },
-    playlists: () => playlists,
+    playlists: shownPlaylists,
     queuePreviewCount: () => settings().get('queuePreviewCount', 5),
     port: () => settings().get('port', 47821),
     command: run,
@@ -175,6 +179,22 @@ export function activate(context: vscode.ExtensionContext): void {
     'bside.refresh': () => refreshPlaylists(),
     'bside.openApp': () => openMusicApp(),
     'bside.showLog': () => output.show(),
+    'bside.changeLanguage': async () => {
+      const current = languageChoice();
+      const editorName = editorLanguage() === 'ko' ? '한국어' : 'English';
+      const items: Array<vscode.QuickPickItem & { value: LanguageChoice }> = [
+        { value: 'auto', label: t('Auto'), description: t('Follow VS Code ({0})', editorName) },
+        { value: 'en', label: 'English' },
+        { value: 'ko', label: '한국어' },
+      ];
+      for (const item of items) {
+        if (item.value === current) item.description = [item.description, t('current')].filter(Boolean).join(' · ');
+      }
+      const picked = await vscode.window.showQuickPick(items, { title: t('B-Side language'), placeHolder: t('Choose the language for the sidebar and notifications') });
+      if (picked && picked.value !== current) {
+        await vscode.workspace.getConfiguration('bside').update('language', picked.value, vscode.ConfigurationTarget.Global);
+      }
+    },
     'bside.copyLink': () => {
       const videoId = currentVideoId();
       if (videoId) return copy(`https://music.youtube.com/watch?v=${encodeURIComponent(videoId)}`);
@@ -231,6 +251,11 @@ export function activate(context: vscode.ExtensionContext): void {
       }
       if (event.affectsConfiguration('bside.statusBar')) statusBar.setEnabled(settings().get('statusBar', true));
       if (event.affectsConfiguration('bside.queuePreviewCount')) view.postConfig();
+      if (event.affectsConfiguration('bside.language')) {
+        // The page reloads in the new language and asks for its data again.
+        view.reload();
+        statusBar.relocalize();
+      }
     }),
     context.secrets.onDidChange(async (event) => {
       if (event.key !== TOKEN_KEY) return;
@@ -263,7 +288,7 @@ function toPlaylists(data: unknown): Playlist[] {
     const p = raw as Record<string, unknown>;
     const id = text(p.id, 128);
     if (!id) continue;
-    out.push({ id, title: text(p.title) || vscode.l10n.t('Untitled playlist'), subtitle: text(p.subtitle), thumbnail: httpsUrl(p.thumbnail) });
+    out.push({ id, title: text(p.title) || t('Untitled playlist'), subtitle: text(p.subtitle), thumbnail: httpsUrl(p.thumbnail) });
   }
   return out;
 }
@@ -271,7 +296,7 @@ function toPlaylists(data: unknown): Playlist[] {
 /** "Liked Music" always exists in YouTube Music, so it is listed even before the library loads. */
 function withLiked(items: Playlist[]): Playlist[] {
   if (items.some((item) => item.id === LIKED_PLAYLIST_ID)) return items;
-  return [{ id: LIKED_PLAYLIST_ID, title: vscode.l10n.t('Liked Music'), subtitle: '', thumbnail: null }, ...items];
+  return [{ id: LIKED_PLAYLIST_ID, title: t('Liked Music'), subtitle: '', thumbnail: null }, ...items];
 }
 
 function toSearchResults(data: unknown): SearchResult[] {

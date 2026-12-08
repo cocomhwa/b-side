@@ -9,7 +9,7 @@
 
 <img src="docs/screenshot.ko.png" alt="VS Code 사이드바에 표시된 플레이어, 다음 곡, 재생목록" width="300">
 
-화면은 VS Code의 표시 언어를 따라 한국어 또는 영어로 나옵니다. Chrome 확장 프로그램의 팝업은 Chrome의 언어를 따릅니다.
+한국어와 영어를 지원합니다. [언어](#언어) 항목을 참고하세요.
 
 ## 기능
 
@@ -20,6 +20,17 @@
 - 상태바: 사이드바를 닫아도 현재 곡과 재생 버튼 표시
 - 명령 팔레트: `B-Side:` 로 시작하는 명령 (단축키는 직접 지정)
 - VS Code 창을 여러 개 열어도 모든 창이 같은 플레이어를 보여줍니다.
+
+## 언어
+
+B-Side는 한국어와 영어를 지원합니다. 기본값은 VS Code의 표시 언어를 따르고, 직접 고르려면:
+
+- 명령 팔레트에서 **B-Side: 언어 변경**을 실행하거나, 사이드바 위쪽 `…` 메뉴에서 선택하거나,
+- 설정에서 `bside.language` 를 `auto`, `en`, `ko` 중 하나로 지정합니다.
+
+바꾸면 바로 적용됩니다. 사이드바, 알림, 상태바, 설치 안내에 적용됩니다. 명령 팔레트의 명령 이름과 설정 설명은 항상 VS Code 자체의 표시 언어를 따릅니다. 이 부분은 익스텐션이 바꿀 수 없습니다.
+
+Chrome 확장 프로그램의 팝업에는 맨 아래에 별도의 **언어** 선택이 있습니다(기본값은 Chrome의 언어).
 
 ## 구조
 
@@ -86,10 +97,11 @@ YouTube Music을 연 상태에서 VS Code 사이드바의 B-Side 아이콘을 �
 cd vscode-extension && npm install && npm test
 ```
 
-테스트는 세 가지입니다.
+테스트는 네 가지입니다.
 
 - `vscode-extension/test/hub.test.mjs`: 연결 계층. 가짜 Chrome 확장 프로그램으로 승인, 명령 왕복, 여러 창, 창 종료 시 인계를 확인합니다.
 - `vscode-extension/test/activate.test.mjs`: `vscode` 모듈 대역으로 익스텐션 전체를 구동합니다.
+- `vscode-extension/test/i18n.test.mjs`: 한쪽 언어에만 있는 문구가 생기면 실패합니다.
 - `tools/test-inject.mjs`: 페이지 스크립트를 모의 YouTube Music 페이지에서 실행합니다. 실제 YouTube Music의 변경은 잡아내지 못합니다.
 
 설치 파일을 직접 만들려면:
@@ -98,7 +110,10 @@ cd vscode-extension && npm install && npm test
 cd vscode-extension && npm run package
 ```
 
-사이드바 화면만 브라우저에서 보려면 `vscode-extension` 폴더를 정적 서버로 띄우고 `/test/preview.html?state=playing` 을 엽니다 (`playing`, `empty`, `waiting`, `pairing`, `search`, `limited`, `&theme=light`).
+화면만 브라우저에서 보려면 저장소 루트를 정적 서버로 띄우고 아래 주소를 엽니다.
+
+- 사이드바: `/vscode-extension/test/preview.html?state=playing` (`playing`, `empty`, `waiting`, `pairing`, `search`, `limited`, `error`, 추가로 `&lang=ko`, `&theme=light`)
+- Chrome 팝업: `/tools/popup-preview.html?state=connected` (`connected`, `pairing`, `none`, `searching`, `limited`, 추가로 `&lang=ko`)
 
 VS Code에서 `vscode-extension` 폴더를 열고 F5를 누르면 개발용 창에서 바로 실행할 수 있습니다.
 

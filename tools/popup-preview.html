@@ -1,0 +1,63 @@
+<!doctype html>
+<!--
+  Shows the Chrome extension's popup in a normal browser with a stand-in for
+  the chrome.* APIs. Serve the repository root and open
+  /tools/popup-preview.html?state=connected  (connected | pairing | none | searching | limited)
+  Add &lang=ko or &lang=en for a saved language choice, &chrome=ko for Chrome's own language.
+-->
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Popup preview</title>
+    <link rel="stylesheet" href="../chrome-extension/popup.css" />
+    <style>
+      html {
+        background: #8a8a8a;
+      }
+      body {
+        margin: 24px auto !important;
+        background: Canvas;
+        border-radius: 8px;
+      }
+    </style>
+  </head>
+  <body>
+    <script>
+      const params = new URLSearchParams(location.search);
+      const stored = {};
+      if (params.get('lang')) stored.language = params.get('lang');
+
+      const statuses = {
+        connected: { link: 'connected', pages: 1, hasPlayer: true, hook: true, store: true, title: 'Midnight Commit' },
+        limited: { link: 'connected', pages: 1, hasPlayer: true, hook: false, store: false, title: null },
+        pairing: { link: 'pairing', pairCode: '4827', pages: 1 },
+        searching: { link: 'idle', pages: 1 },
+        none: { link: 'idle', pages: 0 },
+      };
+
+      window.__stored = stored;
+      window.chrome = {
+        i18n: { getUILanguage: () => params.get('chrome') || 'en-US' },
+        runtime: {
+          getURL: (path) => '../chrome-extension/' + path,
+          sendMessage: async () => statuses[params.get('state')] || statuses.connected,
+        },
+        storage: {
+          local: {
+            get: async () => ({ ...stored }),
+            set: async (values) => void Object.assign(stored, values),
+          },
+        },
+      };
+
+      (async () => {
+        const html = await (await fetch('../chrome-extension/popup.html')).text();
+        const parsed = new DOMParser().parseFromString(html, 'text/html');
+        document.body.append(...[...parsed.body.children].filter((node) => node.tagName !== 'SCRIPT'));
+        const script = document.createElement('script');
+        script.src = '../chrome-extension/popup.js';
+        document.body.append(script);
+      })();
+    </script>
+  </body>
+</html>
