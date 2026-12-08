@@ -37,6 +37,21 @@
     refresh:
       'M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z',
     bars: 'M5 12h3v8H5zm5.5-8h3v16h-3zM16 9h3v11h-3z',
+    back: 'M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z',
+    home: 'M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z',
+    chart: 'M5 9.2h3V19H5zM10.6 5h2.8v14h-2.8zm5.6 8H19v6h-2.8z',
+    album:
+      'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 14.5c-2.49 0-4.5-2.01-4.5-4.5S9.51 7.5 12 7.5s4.5 2.01 4.5 4.5-2.01 4.5-4.5 4.5zm0-5.5c-.55 0-1 .45-1 1s.45 1 1 1 1-.45 1-1-.45-1-1-1z',
+    history:
+      'M13 3c-4.97 0-9 4.03-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42C8.27 19.99 10.51 21 13 21c4.97 0 9-4.03 9-9s-4.03-9-9-9zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z',
+    person: 'M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z',
+    trash: 'M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z',
+    autoplay:
+      'M18.6 6.62c-1.44 0-2.8.56-3.77 1.53L12 10.66 10.48 12h.01L7.8 14.39c-.64.64-1.49.99-2.4.99-1.87 0-3.39-1.51-3.39-3.38S3.53 8.62 5.4 8.62c.91 0 1.76.35 2.44 1.03l1.13 1 1.51-1.34L9.22 8.2C8.2 7.18 6.84 6.62 5.4 6.62 2.42 6.62 0 9.04 0 12s2.42 5.38 5.4 5.38c1.44 0 2.8-.56 3.77-1.53l2.83-2.5.01.01L13.52 12h-.01l2.69-2.39c.64-.64 1.49-.99 2.4-.99 1.87 0 3.39 1.51 3.39 3.38s-1.52 3.38-3.39 3.38c-.9 0-1.76-.35-2.44-1.03l-1.14-1.01-1.51 1.34 1.27 1.12c1.02 1.01 2.37 1.57 3.82 1.57 2.98 0 5.4-2.41 5.4-5.38s-2.42-5.37-5.4-5.37z',
+    save: 'M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-1 9h-4v4h-2v-4H9V9h4V5h2v4h4v2z',
+    done: 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z',
+    info: 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z',
+    problem: 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z',
     copy: 'M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z',
   };
 
@@ -156,6 +171,15 @@
   /** Bumped whenever an open list or its songs change, so the lists redraw. */
   let listsVersion = 0;
 
+  // Pages opened from Browse (Home, Charts, an album, an artist…), one inside
+  // another; the last one is on screen. Each:
+  // { id, title, status: 'loading' | 'ready' | 'error', page, error, requestId, scroll }
+  // A page is { title, subtitle, thumbnail, playlistId, shelves: [{ title, items }] }, and an item is a
+  // song (videoId), a playlist (playlistId, opens in place), or an album or artist (pageId, opens as a page).
+  const pageStack = [];
+  let pageRequest = 0;
+  let pagesVersion = 0;
+
   // Lyrics stay closed until asked for, so nothing is requested for people who
   // never open them. Whether they are open, and how tall the box is, is kept
   // by the extension, so it is the same in every window and after a restart.
@@ -271,7 +295,11 @@
     el.album = h('div', 'sub');
     meta.append(el.title, el.artist, el.album);
     el.like = iconButton('heart', t('like'), () => command('toggleLike'), 'like');
-    top.append(el.art, meta, el.like);
+    el.save = iconButton('save', t('addToPlaylist'), () => {
+      const track = session.player && session.player.track;
+      if (track) send('addToPlaylist', { videoId: track.videoId, title: track.title });
+    });
+    top.append(el.art, meta, el.save, el.like);
 
     el.seek = h('input', 'range seek');
     el.seek.type = 'range';
@@ -361,7 +389,10 @@
     // Up next
     const queue = section('queue', t('upNext'));
     el.queueSection = queue.root;
-    el.queueCount = queue.extra;
+    el.queueCount = h('span', 'sec-count');
+    el.autoplay = iconButton('autoplay', t('autoplayOn'), () => command('setAutoplay', { enabled: !(session.player && session.player.autoplay) }), 'small');
+    el.clearQueue = iconButton('trash', t('clearQueue'), () => command('queueClear'), 'small');
+    queue.extra.append(el.queueCount, el.autoplay, el.clearQueue);
     el.queueList = h('div', 'list');
     el.queueMore = h('button', 'more');
     el.queueMore.type = 'button';
@@ -391,6 +422,34 @@
     el.playlistList = h('div', 'list');
     lists.body.append(el.playlistList);
 
+    // Browse: the places to find something to play. Each opens as a page.
+    const browse = section('browse', t('browse'));
+    el.browseSection = browse.root;
+    const places = h('div', 'list');
+    for (const [id, name, picture] of [
+      ['home', t('home'), 'home'],
+      ['charts', t('charts'), 'chart'],
+      ['new', t('newAlbums'), 'album'],
+      ['history', t('recentlyPlayed'), 'history'],
+    ]) {
+      places.appendChild(row({ title: name, fallbackIcon: picture, plain: true, goesIn: true, onActivate: () => openPage(id, name) }));
+    }
+    browse.body.append(places);
+
+    // A page (replaces the lists while one is open)
+    el.page = h('section', 'sec');
+    const pageHeader = h('div', 'sec-h static page-h');
+    el.pageBack = iconButton('back', t('back'), closePage, 'small');
+    el.pageTitle = h('span', 'sec-title');
+    el.pagePlay = iconButton('play', t('playAll'), () => {
+      const top = pageStack[pageStack.length - 1];
+      if (top && top.page && top.page.playlistId) command('playVideo', { playlistId: top.page.playlistId });
+    }, 'small');
+    pageHeader.append(el.pageBack, el.pageTitle, el.pagePlay);
+    el.pageList = h('div', 'list');
+    el.page.append(pageHeader, el.pageList);
+    el.page.hidden = true;
+
     // Search results (replaces the two lists above while searching)
     el.results = h('section', 'sec');
     const resultsHeader = h('div', 'sec-h static');
@@ -403,7 +462,7 @@
     el.results.append(resultsHeader, el.filters, el.resultsList);
     el.results.hidden = true;
 
-    el.main.append(el.notice, now.root, words.root, queue.root, lists.root, el.results);
+    el.main.append(el.notice, now.root, words.root, queue.root, lists.root, browse.root, el.page, el.results);
     app.append(el.search, el.gate, el.main);
   }
 
@@ -489,7 +548,7 @@
     el.nowEmpty.hidden = !!track;
     if (!player || !track) return;
 
-    context(el.now, { webviewSection: 'now', videoId: track.videoId });
+    context(el.now, { webviewSection: 'now', videoId: track.videoId, title: track.title });
     el.title.textContent = track.title || t('untitled');
     el.artist.textContent = track.artist;
     el.album.textContent = player.adPlaying ? t('adPlaying') : track.album || '';
@@ -672,21 +731,28 @@
    * One row of a list. `actions` are buttons at the right edge; `expandable`
    * adds an arrow that shows whether the row's songs are open.
    */
-  function row({ title, subtitle, trailing, image, fallbackIcon, onActivate, ctx, current, dim, actions, expandable, open, child }) {
+  function row({ title, subtitle, trailing, image, fallbackIcon, onActivate, ctx, current, dim, actions, expandable, open, child, plain, round, goesIn, number }) {
     const node = h('div', 'row');
     node.tabIndex = 0;
     node.setAttribute('role', 'button');
     if (current) node.classList.add('current');
     if (dim) node.classList.add('dim');
     if (child) node.classList.add('child');
-    if (ctx) context(node, ctx);
+    // A song says its title too, so that "Add to playlist…" can name it.
+    if (ctx) context(node, ctx.videoId && title ? { ...ctx, title } : ctx);
     if (expandable) {
       node.setAttribute('aria-expanded', String(!!open));
       const arrow = h('span', 'row-chevron' + (open ? ' open' : ''));
       arrow.appendChild(icon('chevron'));
       node.appendChild(arrow);
     }
-    const picture = thumb(image, fallbackIcon || 'note');
+    // The songs of an album are numbered instead of repeating its cover.
+    const picture = number ? h('div', 'thumb number', String(number)) : thumb(image, fallbackIcon || 'note');
+    if (plain) {
+      node.classList.add('plain');
+      picture.classList.add('plain');
+    }
+    if (round) picture.classList.add('round');
     if (current) {
       const badge = h('span', 'thumb-badge');
       badge.appendChild(icon('bars'));
@@ -698,6 +764,12 @@
     node.append(picture, body);
     for (const action of actions || []) node.appendChild(action);
     if (trailing) node.appendChild(h('span', 'row-trail', trailing));
+    if (goesIn) {
+      // An arrow at the right edge: this row opens a page.
+      const arrow = h('span', 'row-go');
+      arrow.appendChild(icon('chevron'));
+      node.appendChild(arrow);
+    }
     node.addEventListener('click', onActivate);
     node.addEventListener('keydown', (event) => {
       if (event.target !== node) return;
@@ -728,6 +800,7 @@
     listsVersion++;
     renderPlaylists();
     renderResults();
+    renderPage();
   }
 
   /**
@@ -791,6 +864,14 @@
     const hiddenCount = upcoming.length - visible.length;
 
     el.queueCount.textContent = after > 0 ? songCount(after) : '';
+    // An older Chrome extension does not say whether autoplay is on; then there is no button for it.
+    const autoplay = player ? player.autoplay : undefined;
+    el.autoplay.hidden = typeof autoplay !== 'boolean';
+    el.autoplay.classList.toggle('on', autoplay === true);
+    el.autoplay.setAttribute('aria-pressed', String(autoplay === true));
+    setLabel(el.autoplay, autoplay ? t('autoplayOn') : t('autoplayOff'));
+    // Only songs that were put in the queue can be cleared; what autoplay suggests is not the queue.
+    el.clearQueue.hidden = !upcoming.some((item) => !item.selected && !item.automix);
 
     const key = JSON.stringify([visible, hiddenCount, ui.queueExpanded, player ? player.playing : false]);
     if (!force && key === queueKey) return;
@@ -859,10 +940,8 @@
   }
 
   function renderResults() {
-    const showing = ui.searchOpen && (ui.searchLoading || ui.searchError || ui.searchResults);
-    el.results.hidden = !showing;
-    el.queueSection.hidden = !!showing;
-    el.playlistSection.hidden = !!showing;
+    const showing = searchShowing();
+    showLists();
     if (!showing) return;
     renderFilters();
     const nodes = [];
@@ -908,6 +987,117 @@
     el.resultsList.replaceChildren(...nodes);
   }
 
+  // ------------------------------------------------------------------ pages
+
+  function searchShowing() {
+    return !!(ui.searchOpen && (ui.searchLoading || ui.searchError || ui.searchResults));
+  }
+
+  /** Search results and an open page each take the place of the lists; search comes first. */
+  function showLists() {
+    const searching = searchShowing();
+    const paging = !searching && pageStack.length > 0;
+    el.results.hidden = !searching;
+    el.page.hidden = !paging;
+    for (const part of [el.queueSection, el.playlistSection, el.browseSection]) part.hidden = searching || paging;
+  }
+
+  function openPage(id, title) {
+    const top = pageStack[pageStack.length - 1];
+    if (top) top.scroll = document.scrollingElement.scrollTop;
+    const entry = { id, title: title || '', status: 'loading', requestId: ++pageRequest, scroll: 0 };
+    pageStack.push(entry);
+    send('page', { pageId: id, requestId: entry.requestId });
+    pagesVersion++;
+    renderPage();
+    document.scrollingElement.scrollTop = 0;
+  }
+
+  /** Back: to the page this one was opened from, or to the lists. */
+  function closePage() {
+    pageStack.pop();
+    pagesVersion++;
+    renderPage();
+    const top = pageStack[pageStack.length - 1];
+    document.scrollingElement.scrollTop = top ? top.scroll : 0;
+  }
+
+  /** One thing on a page. */
+  function pageItem(item, page) {
+    const base = { title: item.title, subtitle: item.subtitle, image: item.thumbnail, trailing: item.trailing };
+    if (item.kind === 'song') {
+      // A song of an album is played inside the album, so the rest of it follows.
+      const inside = page.playlistId && item.inList ? page.playlistId : null;
+      const playing = session.player && session.player.track && session.player.track.videoId === item.videoId;
+      return [
+        row({
+          ...base,
+          current: playing,
+          number: inside && !playing ? item.number : undefined,
+          ctx: { webviewSection: 'pageItem', videoId: item.videoId, ...(inside ? { playlistId: inside } : {}) },
+          actions: [iconButton('playNext', t('playNext'), () => command('queueAdd', { videoId: item.videoId, where: 'next' }), 'small row-action')],
+          onActivate: () => command('playVideo', inside ? { videoId: item.videoId, playlistId: inside } : { videoId: item.videoId }),
+        }),
+      ];
+    }
+    if (item.kind === 'playlist') return listRows({ id: item.playlistId, title: item.title, subtitle: item.subtitle, image: item.thumbnail, section: 'pageList' });
+    if (item.kind === 'artist') {
+      return [row({ ...base, fallbackIcon: 'person', round: true, goesIn: true, ctx: { webviewSection: 'pageArtist', pageId: item.pageId }, onActivate: () => openPage(item.pageId, item.title) })];
+    }
+    // An album: the row opens it; the button plays all of it.
+    return [
+      row({
+        ...base,
+        fallbackIcon: 'album',
+        goesIn: true,
+        ctx: { webviewSection: 'pageAlbum', pageId: item.pageId, playlistId: item.playlistId },
+        actions: item.playlistId ? [iconButton('play', t('playAll'), () => command('playVideo', { playlistId: item.playlistId }), 'small row-action')] : [],
+        onActivate: () => openPage(item.pageId, item.title),
+      }),
+    ];
+  }
+
+  let pageKey = '';
+
+  function renderPage() {
+    showLists();
+    const top = pageStack[pageStack.length - 1];
+    if (!top) {
+      pageKey = '';
+      return;
+    }
+    const playingId = session.player && session.player.track ? session.player.track.videoId : '';
+    const key = `${top.requestId} ${top.status} ${pagesVersion} ${listsVersion} ${playingId}`;
+    if (key === pageKey) return;
+    pageKey = key;
+    const page = top.page;
+    el.pageTitle.textContent = (page && page.title) || top.title;
+    el.pagePlay.hidden = !(page && page.playlistId);
+    const nodes = [];
+    if (top.status === 'loading') {
+      nodes.push(h('div', 'empty', t('loading')));
+    } else if (top.status === 'error') {
+      nodes.push(h('div', 'empty', top.error));
+    } else {
+      if (page.subtitle || page.thumbnail) {
+        // What the page is about: an album's cover and year, an artist's picture.
+        const about = h('div', 'page-about');
+        const picture = thumb(page.thumbnail, page.round ? 'person' : 'album');
+        if (page.round) picture.classList.add('round');
+        const words = h('div', 'row-text');
+        words.append(h('div', 'row-title', page.title || top.title), h('div', 'row-sub', page.subtitle || ''));
+        about.append(picture, words);
+        nodes.push(about);
+      }
+      for (const shelf of page.shelves) {
+        if (shelf.title) nodes.push(h('div', 'shelf', shelf.title));
+        for (const item of shelf.items) nodes.push(...pageItem(item, page));
+      }
+      if (page.shelves.every((shelf) => shelf.items.length === 0)) nodes.push(h('div', 'empty', t('pageEmpty')));
+    }
+    el.pageList.replaceChildren(...nodes);
+  }
+
   function renderNotice() {
     const player = session.player;
     const limited = !!player && !player.source.store;
@@ -927,6 +1117,7 @@
     renderQueue(false);
     renderPlaylists();
     renderResults();
+    renderPage();
     tick();
   }
 
@@ -1029,6 +1220,21 @@
         renderResults();
         break;
       }
+      case 'page': {
+        const entry = pageStack.find((candidate) => candidate.requestId === message.requestId);
+        if (!entry) break;
+        if (message.error) Object.assign(entry, { status: 'error', error: message.error });
+        else Object.assign(entry, { status: 'ready', page: message.page });
+        renderPage();
+        break;
+      }
+      case 'toast':
+        if (typeof message.text === 'string' && message.text) showNotice(message.text, message.tone);
+        break;
+      case 'openPage':
+        // "Go to album" and "Go to artist" from the right-click menu.
+        if (typeof message.pageId === 'string') openPage(message.pageId, message.title || '');
+        break;
       case 'lyrics':
         if (!lyrics || lyrics.requestId !== message.requestId) break;
         lyrics = message.error
@@ -1043,6 +1249,55 @@
         break;
     }
   });
+
+  // ----------------------------------------------------------------- notices
+  //
+  // What an action led to ("Added to …", "Already in …", an error) is said
+  // here, in the sidebar, where the action was taken: a box at the bottom that
+  // goes away by itself, or at a click.
+
+  const notice = h('div', 'toast');
+  notice.setAttribute('role', 'status');
+  notice.setAttribute('aria-live', 'polite');
+  notice.hidden = true;
+  const noticeIcon = h('span', 'toast-icon');
+  const noticeText = h('span', 'toast-text');
+  const noticeClose = iconButton('close', t('closeNotice'), () => hideNotice(), 'small toast-close');
+  notice.append(noticeIcon, noticeText, noticeClose);
+  document.body.appendChild(notice);
+  let noticeTimer = null;
+  let noticeStay = 0;
+
+  function hideNotice() {
+    if (noticeTimer) clearTimeout(noticeTimer);
+    noticeTimer = null;
+    notice.hidden = true;
+  }
+
+  /** `tone`: ok (it was done), warn (nothing was done, and why), error. */
+  function showNotice(text, tone) {
+    hideNotice();
+    notice.className = `toast ${tone === 'warn' || tone === 'error' ? tone : 'ok'}`;
+    noticeIcon.replaceChildren(icon(tone === 'error' ? 'problem' : tone === 'warn' ? 'info' : 'done'));
+    noticeText.textContent = text;
+    notice.hidden = false;
+    // Long enough to read at leisure; something that was not done stays longer still.
+    noticeStay = tone === 'ok' ? 8000 : 12000;
+    noticeTimer = setTimeout(hideNotice, noticeStay);
+  }
+
+  // It does not go away while the pointer is on it, or while its button has the keyboard.
+  const holdNotice = () => {
+    if (noticeTimer) clearTimeout(noticeTimer);
+    noticeTimer = null;
+  };
+  const releaseNotice = () => {
+    if (!notice.hidden && !noticeTimer) noticeTimer = setTimeout(hideNotice, Math.min(noticeStay, 4000));
+  };
+  notice.addEventListener('pointerenter', holdNotice);
+  notice.addEventListener('pointerleave', releaseNotice);
+  notice.addEventListener('focusin', holdNotice);
+  notice.addEventListener('focusout', releaseNotice);
 
   // ---------------------------------------------------------------- tooltips
   //

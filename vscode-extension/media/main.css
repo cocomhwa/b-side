@@ -604,6 +604,97 @@ button {
   transform: none;
 }
 
+/* --------------------------------------------------------- pages and browse */
+
+/* A row that opens a page ends with an arrow. */
+.row-go {
+  display: inline-flex;
+  flex: none;
+  margin-right: -4px;
+  color: var(--muted);
+}
+
+.row-go .icon {
+  width: 16px;
+  height: 16px;
+  transform: rotate(-90deg);
+}
+
+/* A picture that is only an icon (Home, Charts…) has no box behind it, and its row is lower. */
+.row.plain {
+  min-height: 32px;
+}
+
+.thumb.plain {
+  width: 24px;
+  height: 24px;
+  background: transparent;
+}
+
+.thumb.plain .thumb-fallback {
+  color: var(--vscode-foreground);
+}
+
+.thumb.plain .thumb-fallback .icon {
+  width: 18px;
+  height: 18px;
+}
+
+/* A track number in place of a picture. */
+.thumb.number {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  background: transparent;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Artists are shown round, as YouTube Music shows them. */
+.thumb.round {
+  border-radius: 50%;
+}
+
+.page-h {
+  gap: 4px;
+  padding-left: 6px;
+}
+
+.page-h .sec-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.page-about {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px 6px;
+}
+
+.page-about .thumb {
+  width: 52px;
+  height: 52px;
+}
+
+.page-about .row-title {
+  font-weight: 600;
+}
+
+.shelf {
+  padding: 10px 12px 2px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.sec-count {
+  margin-right: 2px;
+}
+
 /* Songs inside an opened playlist sit one step in. */
 .row.child {
   padding-left: 30px;
@@ -652,6 +743,71 @@ button {
 }
 
 /* ---------------------------------------------------------------- tooltips */
+
+/* What an action led to, said at the bottom of the sidebar. */
+.toast {
+  position: fixed;
+  z-index: 9;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--vscode-notifications-border, var(--vscode-widget-border, var(--line)));
+  border-left-width: 3px;
+  border-radius: 4px;
+  background: var(--vscode-notifications-background, var(--vscode-editorWidget-background, #252526));
+  color: var(--vscode-notifications-foreground, var(--vscode-foreground));
+  box-shadow: 0 2px 10px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.4));
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.toast-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.toast-close {
+  margin: -3px -4px -3px 0;
+}
+
+.toast-icon {
+  display: inline-flex;
+  flex: none;
+  margin-top: 1px;
+}
+
+.toast-icon .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.toast.ok {
+  border-left-color: var(--vscode-charts-green, #3fb950);
+}
+
+.toast.ok .toast-icon {
+  color: var(--vscode-charts-green, #3fb950);
+}
+
+.toast.warn {
+  border-left-color: var(--vscode-editorWarning-foreground, #cca700);
+}
+
+.toast.warn .toast-icon {
+  color: var(--vscode-editorWarning-foreground, #cca700);
+}
+
+.toast.error {
+  border-left-color: var(--vscode-errorForeground, #f14c4c);
+}
+
+.toast.error .toast-icon {
+  color: var(--vscode-errorForeground, #f14c4c);
+}
 
 .tip {
   position: fixed;

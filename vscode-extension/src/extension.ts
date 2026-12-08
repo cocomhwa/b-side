@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import { editorLanguage, errorText, languageChoice, LanguageChoice, t, uiLanguage } from './i18n';
-import { Link } from '../../core/link';
-import { findMusic, playlistTracks, songLyrics } from '../../core/library';
+import { Link, safeId, safeText } from '../../core/link';
+import { addTargets, addToPlaylist, findMusic, musicPage, playlistTracks, songLinks, songLyrics } from '../../core/library';
 import { toPlaylists } from '../../core/parse';
 import { openMusicApp } from './launcher';
 import { EMPTY_SESSION, Lyrics, Playlist, Session } from '../../core/protocol';
@@ -21,6 +21,8 @@ interface MenuContext {
   index?: number;
   videoId?: string;
   playlistId?: string;
+  /** The song's title, for the question "add … to which playlist?". */
+  title?: string;
 }
 
 export function activate(context: vscode.ExtensionContext): void {
@@ -67,7 +69,7 @@ export function activate(context: vscode.ExtensionContext): void {
   function run(name: string, args?: unknown): void {
     if (!link) return;
     link.send(name, args).catch((error: Error) => {
-      vscode.window.setStatusBarMessage(`B-Side: ${errorText(error.message)}`, 4000);
+      announce(errorText(error.message), 'error');
     });
   }
 
@@ -115,6 +117,15 @@ export function activate(context: vscode.ExtensionContext): void {
         throw new Error(errorText((error as Error).message));
       }
     },
+    page: async (pageId) => {
+      if (!link) throw new Error(errorText('not_connected'));
+      try {
+        return await musicPage(link, pageId);
+      } catch (error) {
+        throw new Error(errorText((error as Error).message));
+      }
+    },
+    addToPlaylist: (videoId, title) => void saveToPlaylist(videoId, title),
     lyrics: async (videoId) => {
       const known = lyricsSeen.get(videoId);
       if (known) return known;
@@ -132,7 +143,7 @@ export function activate(context: vscode.ExtensionContext): void {
     copyLyrics: (videoId) => {
       const text = lyricsSeen.get(videoId)?.lyrics;
       if (!text) return;
-      void vscode.env.clipboard.writeText(text).then(() => vscode.window.setStatusBarMessage(t('Lyrics copied'), 2500));
+      void vscode.env.clipboard.writeText(text).then(() => announce(t('Lyrics copied')));
     },
     lyricsPrefs: () => toLyricsPrefs(context.globalState.get(LYRICS_PREFS_KEY)),
     saveLyricsPrefs: (prefs) => void context.globalState.update(LYRICS_PREFS_KEY, prefs),
@@ -145,6 +156,62 @@ export function activate(context: vscode.ExtensionContext): void {
       void vscode.commands.executeCommand('markdown.showPreview', guide);
     },
   });
+
+  /**
+   * Says what an action led to ("Added to …", "Link copied", an error): in the
+   * sidebar when it is on screen, where the action was taken and the person is
+   * looking; in the status bar when the sidebar is closed.
+   */
+  function announce(text: string, tone: 'ok' | 'warn' | 'error' = 'ok'): void {
+    if (!view.toast(text, tone)) vscode.window.setStatusBarMessage(`B-Side: ${text}`, 4000);
+  }
+
+  /**
+   * Adds a song to a playlist: asks which one (the playlists YouTube Music
+   * itself offers for the song), then adds it. Besides a like, this is the
+   * only thing B-Side changes in the library, and it only ever adds.
+   */
+  async function saveToPlaylist(videoId: string, title: string): Promise<void> {
+    if (!link) return;
+    try {
+      const targets = await addTargets(link, videoId);
+      if (targets.length === 0) {
+        announce(t('There is no playlist to add to yet. Create one in YouTube Music first.'), 'warn');
+        return;
+      }
+      const picked = await vscode.window.showQuickPick(
+        targets.map((target) => ({ label: target.title, description: target.subtitle, id: target.id })),
+        { title: t('Add to playlist'), placeHolder: title ? t('Add "{0}" to which playlist?', title) : t('Add the song to which playlist?') },
+      );
+      if (!picked || !link) return;
+      const result = await addToPlaylist(link, videoId, picked.id);
+      if (result.added) {
+        announce(t('Added to {0}', picked.label));
+      } else if (result.duplicate) {
+        announce(t('Already in {0}; nothing was added', picked.label), 'warn');
+      } else {
+        // YouTube Music answered with something B-Side does not know. What it was made of goes in the log (B-Side: Show Log).
+        log(`add to playlist: not added; the answer had: ${result.keys.join(', ') || 'nothing'}`);
+        announce(errorText('playlist_add_failed'), 'error');
+      }
+      if (result.added) void refreshPlaylists();
+    } catch (error) {
+      announce(errorText((error as Error).message), 'error');
+    }
+  }
+
+  /** "Go to album" and "Go to artist": finds the song's album or artist and opens that page in the sidebar. */
+  async function goTo(kind: 'album' | 'artist', videoId: string | undefined | null): Promise<void> {
+    if (!link || !videoId) return;
+    try {
+      const links = await songLinks(link, videoId);
+      const pageId = kind === 'album' ? links.albumId : links.artistId;
+      if (pageId) view.openPage(pageId);
+      else announce(kind === 'album' ? t('This song is not on an album YouTube Music knows.') : t('YouTube Music has no artist page for this song.'), 'warn');
+    } catch (error) {
+      announce(errorText((error as Error).message), 'error');
+    }
+  }
 
   async function promptPairing(code: string): Promise<void> {
     const allow = t('Allow');
@@ -210,7 +277,7 @@ export function activate(context: vscode.ExtensionContext): void {
 
   async function copy(text: string): Promise<void> {
     await vscode.env.clipboard.writeText(text);
-    vscode.window.setStatusBarMessage(t('Link copied'), 2500);
+    announce(t('Link copied'));
   }
 
   const commands: Record<string, (arg?: MenuContext) => unknown> = {
@@ -246,7 +313,7 @@ export function activate(context: vscode.ExtensionContext): void {
     'bside.copyLink': () => {
       const videoId = currentVideoId();
       if (videoId) return copy(`https://music.youtube.com/watch?v=${encodeURIComponent(videoId)}`);
-      vscode.window.setStatusBarMessage(t('Nothing is playing'), 2500);
+      announce(t('Nothing is playing'), 'warn');
       return undefined;
     },
     'bside.resetPairing': async () => {
@@ -261,6 +328,23 @@ export function activate(context: vscode.ExtensionContext): void {
       knownToken = await resetToken();
       startLink();
     },
+    'bside.addToPlaylist': () => {
+      const track = link?.session.player?.track;
+      if (track) return saveToPlaylist(track.videoId, track.title);
+      announce(t('Nothing is playing'), 'warn');
+      return undefined;
+    },
+    'bside.clearQueue': () => run('queueClear'),
+    'bside.toggleAutoplay': () => {
+      const autoplay = link?.session.player?.autoplay;
+      if (typeof autoplay === 'boolean') run('setAutoplay', { enabled: !autoplay });
+    },
+    'bside.ctx.addToPlaylist': (arg) => {
+      const videoId = safeId(arg?.videoId, 64);
+      return videoId ? saveToPlaylist(videoId, safeText(arg?.title, 120)) : undefined;
+    },
+    'bside.ctx.goToAlbum': (arg) => goTo('album', arg?.videoId ?? currentVideoId()),
+    'bside.ctx.goToArtist': (arg) => goTo('artist', arg?.videoId ?? currentVideoId()),
     'bside.ctx.play': (arg) => {
       if (!arg) return;
       const inQueue = arg.webviewSection === 'queueItem' || arg.webviewSection === 'automixItem';

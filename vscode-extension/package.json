@@ -2,7 +2,7 @@
   "name": "b-side",
   "displayName": "B-Side",
   "description": "%description%",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "publisher": "cocomhwa",
   "private": true,
   "license": "GPL-3.0-only",
@@ -119,6 +119,21 @@
         "category": "B-Side"
       },
       {
+        "command": "bside.addToPlaylist",
+        "title": "%command.addToPlaylist%",
+        "category": "B-Side"
+      },
+      {
+        "command": "bside.clearQueue",
+        "title": "%command.clearQueue%",
+        "category": "B-Side"
+      },
+      {
+        "command": "bside.toggleAutoplay",
+        "title": "%command.toggleAutoplay%",
+        "category": "B-Side"
+      },
+      {
         "command": "bside.resetPairing",
         "title": "%command.resetPairing%",
         "category": "B-Side"
@@ -144,6 +159,18 @@
       {
         "command": "bside.ctx.addToQueue",
         "title": "%command.ctx.addToQueue%"
+      },
+      {
+        "command": "bside.ctx.addToPlaylist",
+        "title": "%command.ctx.addToPlaylist%"
+      },
+      {
+        "command": "bside.ctx.goToAlbum",
+        "title": "%command.ctx.goToAlbum%"
+      },
+      {
+        "command": "bside.ctx.goToArtist",
+        "title": "%command.ctx.goToArtist%"
       },
       {
         "command": "bside.ctx.removeFromQueue",
@@ -195,28 +222,43 @@
       "webview/context": [
         {
           "command": "bside.ctx.play",
-          "when": "webviewId == 'bside.player' && webviewSection =~ /^(queueItem|automixItem|searchItem|searchList|playlist|playlistTrack)$/",
+          "when": "webviewId == 'bside.player' && webviewSection =~ /^(queueItem|automixItem|searchItem|searchList|playlist|playlistTrack|pageItem|pageList|pageAlbum)$/",
           "group": "1_play@1"
         },
         {
           "command": "bside.ctx.playNext",
-          "when": "webviewId == 'bside.player' && webviewSection =~ /^(searchItem|playlistTrack)$/",
+          "when": "webviewId == 'bside.player' && webviewSection =~ /^(searchItem|playlistTrack|pageItem)$/",
           "group": "1_play@2"
         },
         {
           "command": "bside.ctx.addToQueue",
-          "when": "webviewId == 'bside.player' && webviewSection =~ /^(searchItem|playlistTrack)$/",
+          "when": "webviewId == 'bside.player' && webviewSection =~ /^(searchItem|playlistTrack|pageItem)$/",
           "group": "1_play@3"
+        },
+        {
+          "command": "bside.ctx.addToPlaylist",
+          "when": "webviewId == 'bside.player' && webviewSection =~ /^(queueItem|automixItem|searchItem|playlistTrack|pageItem|now)$/",
+          "group": "2_save@1"
+        },
+        {
+          "command": "bside.ctx.goToAlbum",
+          "when": "webviewId == 'bside.player' && webviewSection =~ /^(queueItem|automixItem|searchItem|playlistTrack|pageItem|now)$/",
+          "group": "3_go@1"
+        },
+        {
+          "command": "bside.ctx.goToArtist",
+          "when": "webviewId == 'bside.player' && webviewSection =~ /^(queueItem|automixItem|searchItem|playlistTrack|pageItem|now)$/",
+          "group": "3_go@2"
         },
         {
           "command": "bside.ctx.removeFromQueue",
           "when": "webviewId == 'bside.player' && webviewSection == 'queueItem'",
-          "group": "2_edit@1"
+          "group": "4_edit@1"
         },
         {
           "command": "bside.ctx.copyLink",
-          "when": "webviewId == 'bside.player' && webviewSection =~ /^(queueItem|automixItem|searchItem|searchList|playlist|playlistTrack|now)$/",
-          "group": "3_share@1"
+          "when": "webviewId == 'bside.player' && webviewSection =~ /^(queueItem|automixItem|searchItem|searchList|playlist|playlistTrack|pageItem|pageList|pageAlbum|now)$/",
+          "group": "5_share@1"
         }
       ],
       "commandPalette": [
@@ -238,6 +280,18 @@
         },
         {
           "command": "bside.ctx.copyLink",
+          "when": "false"
+        },
+        {
+          "command": "bside.ctx.addToPlaylist",
+          "when": "false"
+        },
+        {
+          "command": "bside.ctx.goToAlbum",
+          "when": "false"
+        },
+        {
+          "command": "bside.ctx.goToArtist",
           "when": "false"
         }
       ]

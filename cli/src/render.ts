@@ -4,10 +4,10 @@
 // it can be tested directly. Every line it returns fits in `cols` columns.
 
 import { Translate } from '../../core/i18n';
-import { PlayerState, Playlist, PlaylistTrack, QueueItem, SearchFilter, SearchResult, Session } from '../../core/protocol';
+import { Page, PlayerState, Playlist, PlaylistTrack, QueueItem, SearchFilter, SearchResult, Session } from '../../core/protocol';
 import { clip, fit, fitRight, formatTime, padTo, Paint, stripAnsi, truncate, width, wrapText } from './text';
 
-export type Focus = 'queue' | 'playlists' | 'results' | 'lyrics';
+export type Focus = 'queue' | 'playlists' | 'results' | 'lyrics' | 'page';
 
 /** The lyrics of the current song, as far as they are known. */
 export type LyricsView = { status: 'loading' } | { status: 'none' } | { status: 'error'; error: string } | { status: 'ready'; text: string; source: string };
@@ -17,18 +17,72 @@ export type LyricsView = { status: 'loading' } | { status: 'none' } | { status: 
  * followed by its songs, so the list is flat by the time it is drawn.
  */
 export interface Entry {
-  /** list: a playlist that opens; album: plays only as a whole; song: a search result; track: a song inside an open playlist; note: a message. */
-  kind: 'list' | 'album' | 'song' | 'track' | 'note';
+  /**
+   * list: a playlist that opens in place; album: plays as a whole, and opens as a page when it has a `pageId`;
+   * song: a search result or a song on a page; track: a song inside an open playlist; note: a message;
+   * shelf: the title of a group on a page; artist and place (Home, Charts…): open as a page.
+   */
+  kind: 'list' | 'album' | 'song' | 'track' | 'note' | 'shelf' | 'artist' | 'place';
   title: string;
   detail: string;
   trailing: string;
   open?: boolean;
   videoId?: string;
   playlistId?: string;
+  /** The page this line opens. */
+  pageId?: string;
+  /** A song's place in its album, shown before the title. */
+  number?: number;
 }
 
 /** The songs of a playlist that has been opened. */
 export type Songs = { status: 'loading' } | { status: 'error'; error: string } | { status: 'ready'; tracks: PlaylistTrack[]; hasMore: boolean };
+
+/** A playlist line and, when it is open, its songs (or a message in their place). */
+function pushList(out: Entry[], id: string, title: string, detail: string, open: ReadonlySet<string>, songs: ReadonlyMap<string, Songs>, t: Translate): void {
+  const isOpen = open.has(id);
+  out.push({ kind: 'list', title, detail, trailing: '', open: isOpen, playlistId: id });
+  if (!isOpen) return;
+  const loaded = songs.get(id) ?? { status: 'loading' };
+  const note = (text: string): Entry => ({ kind: 'note', title: text, detail: '', trailing: '', playlistId: id });
+  if (loaded.status === 'loading') out.push(note(t('Loading songs…')));
+  else if (loaded.status === 'error') out.push(note(loaded.error));
+  else if (loaded.tracks.length === 0) out.push(note(t('This playlist has no songs.')));
+  else {
+    for (const track of loaded.tracks) {
+      out.push({ kind: 'track', title: track.title, detail: track.artist, trailing: track.duration, videoId: track.videoId, playlistId: id });
+    }
+    if (loaded.hasMore) out.push(note(t('Only the first {0} songs are shown. The rest are in YouTube Music.', loaded.tracks.length)));
+  }
+}
+
+/** The four places Browse starts from. */
+export function browseEntries(t: Translate): Entry[] {
+  const place = (pageId: string, title: string): Entry => ({ kind: 'place', title, detail: '', trailing: '', pageId });
+  return [place('home', t('Home')), place('charts', t('Charts')), place('new', t('New albums')), place('history', t('Recently played'))];
+}
+
+/** Lays a page out as lines: each shelf's title, then what is on it. Playlists open in place, as everywhere else. */
+export function pageEntries(page: Page, open: ReadonlySet<string>, songs: ReadonlyMap<string, Songs>, t: Translate): Entry[] {
+  const out: Entry[] = [];
+  for (const shelf of page.shelves) {
+    if (shelf.title) out.push({ kind: 'shelf', title: shelf.title, detail: '', trailing: '' });
+    for (const item of shelf.items) {
+      if (item.kind === 'song' && item.videoId) {
+        // One of an album's own songs is played inside the album, so the rest of it follows.
+        const inside = item.inList && page.playlistId ? page.playlistId : undefined;
+        out.push({ kind: 'song', title: item.title, detail: item.subtitle, trailing: item.trailing, videoId: item.videoId, playlistId: inside, number: item.number ?? undefined });
+      } else if (item.kind === 'playlist' && item.playlistId) {
+        pushList(out, item.playlistId, item.title, item.subtitle, open, songs, t);
+      } else if (item.kind === 'album' && item.pageId) {
+        out.push({ kind: 'album', title: item.title, detail: item.subtitle, trailing: '', pageId: item.pageId, playlistId: item.playlistId ?? undefined });
+      } else if (item.kind === 'artist' && item.pageId) {
+        out.push({ kind: 'artist', title: item.title, detail: item.subtitle, trailing: '', pageId: item.pageId });
+      }
+    }
+  }
+  return out;
+}
 
 /** Lays out playlists (or playlist-like search results) with the songs of the open ones under them. */
 export function entriesFor(
@@ -49,20 +103,7 @@ export function entriesFor(
       out.push({ kind: 'album', title: item.title, detail: item.subtitle, trailing: '', playlistId: id });
       continue;
     }
-    const isOpen = open.has(id);
-    out.push({ kind: 'list', title: item.title, detail: item.subtitle ?? '', trailing: '', open: isOpen, playlistId: id });
-    if (!isOpen) continue;
-    const loaded = songs.get(id) ?? { status: 'loading' };
-    const note = (title: string): Entry => ({ kind: 'note', title, detail: '', trailing: '', playlistId: id });
-    if (loaded.status === 'loading') out.push(note(t('Loading songs…')));
-    else if (loaded.status === 'error') out.push(note(loaded.error));
-    else if (loaded.tracks.length === 0) out.push(note(t('This playlist has no songs.')));
-    else {
-      for (const track of loaded.tracks) {
-        out.push({ kind: 'track', title: track.title, detail: track.artist, trailing: track.duration, videoId: track.videoId, playlistId: id });
-      }
-      if (loaded.hasMore) out.push(note(t('Only the first {0} songs are shown. The rest are in YouTube Music.', loaded.tracks.length)));
-    }
+    pushList(out, id, item.title, item.subtitle ?? '', open, songs, t);
   }
   return out;
 }
@@ -78,6 +119,10 @@ export interface Model {
   cursor: Record<Focus, number>;
   /** Set while the lyrics are switched on (L). */
   lyrics?: LyricsView | null;
+  /** The page that is open (Browse, Home, an album…); it takes the place of the lists. `title` is the path to it. */
+  page?: { title: string; entries: Entry[]; status: 'loading' | 'ready' | 'error'; error?: string } | null;
+  /** The question "add this song to which playlist?", while it is being asked. */
+  chooser?: { title: string; choices: Array<{ title: string; detail: string }>; cursor: number; loading: boolean } | null;
   /** The search line while it is being typed; null when not searching. */
   typing: string | null;
   results: Entry[] | null;
@@ -95,7 +140,8 @@ export interface Model {
 
 /** What a click at some place on the screen means. */
 export type Action =
-  | { type: 'toggle' | 'previous' | 'next' | 'like' | 'shuffle' | 'repeat' | 'mute' | 'volumeUp' | 'volumeDown' }
+  | { type: 'toggle' | 'previous' | 'next' | 'like' | 'shuffle' | 'repeat' | 'mute' | 'volumeUp' | 'volumeDown' | 'autoplay' | 'clearQueue' | 'back' }
+  | { type: 'choose'; index: number }
   | { type: 'seek'; ratio: number }
   | { type: 'focus'; list: Focus }
   | { type: 'row'; list: Focus; index: number }
@@ -134,10 +180,10 @@ const LYRICS_SIDE_COLS = 100;
  * terminal, in their place on a narrow one. A search on a narrow terminal
  * takes the room back until it is closed.
  */
-export function lyricsPlacement(model: Pick<Model, 'lyrics' | 'results' | 'searching'>, cols: number): 'side' | 'stacked' | null {
+export function lyricsPlacement(model: Pick<Model, 'lyrics' | 'results' | 'searching' | 'page' | 'chooser'>, cols: number): 'side' | 'stacked' | null {
   if (!model.lyrics) return null;
   if (cols >= LYRICS_SIDE_COLS) return 'side';
-  return model.results !== null || model.searching ? null : 'stacked';
+  return model.results !== null || model.searching || model.page || model.chooser ? null : 'stacked';
 }
 
 const ART_COLS = 12;
@@ -265,12 +311,16 @@ function entryRow(entry: Entry, selected: boolean, focused: boolean, options: Re
   const inside = entry.kind === 'track' || entry.kind === 'note';
   const lead = (inside ? '    ' : '') + (entry.kind === 'list' ? (entry.open ? '▾ ' : '▸ ') : '  ');
   const room = Math.max(8, cols - 6); // what `row` leaves for the cells
+  // The title of a shelf stands a step out from what is on it, and is never the selected line.
+  if (entry.kind === 'shelf') return ' ' + options.paint.dim(truncate(entry.title, Math.max(1, cols - 2)));
   if (entry.kind === 'note') return row(selected, focused, [[lead + entry.title, room]], options, true);
   // A playlist or an album can be played as a whole: the mark at the right edge does that when clicked.
-  const trailing = entry.kind === 'list' || entry.kind === 'album' ? '▶' : entry.trailing;
-  if (cols < 60) return row(selected, focused, [[lead + entry.title, room - 8], [trailing, 6, 'right']], options);
+  // What only opens as a page (an artist, Home…) shows where it leads instead.
+  const trailing = entry.kind === 'list' || (entry.kind === 'album' && entry.playlistId) ? '▶' : entry.kind === 'artist' || entry.kind === 'place' || entry.kind === 'album' ? '›' : entry.trailing;
+  const name = lead + (entry.number ? `${entry.number}. ` : '') + entry.title;
+  if (cols < 60) return row(selected, focused, [[name, room - 8], [trailing, 6, 'right']], options);
   const detail = Math.min(30, Math.floor(room * 0.4));
-  return row(selected, focused, [[lead + entry.title, room - detail - 2 - 8], [entry.detail, detail], [trailing, 6, 'right']], options);
+  return row(selected, focused, [[name, room - detail - 2 - 8], [entry.detail, detail], [trailing, 6, 'right']], options);
 }
 
 /** The visible part of a list of entries, with the index of each visible entry. */
@@ -333,6 +383,11 @@ function help({ t, cols, paint }: RenderOptions): string[] {
     ['m', t('mute')],
     ['l', t('like')],
     ['L', t('show or hide the lyrics')],
+    ['b', t('browse: Home, Charts, New albums, Recently played')],
+    ['A', t('add the selected song to a playlist')],
+    ['o  O', t('go to the selected song\'s album / artist')],
+    ['t', t('autoplay on / off')],
+    ['C', t('clear the queue')],
     ['s', t('shuffle the queue')],
     ['r', t('repeat mode')],
     ['tab', t('switch between the queue, playlists and lyrics')],
@@ -344,7 +399,7 @@ function help({ t, cols, paint }: RenderOptions): string[] {
     ['d', t('remove the selected song from the queue')],
     ['/', t('search')],
     ['g', t('reload playlists')],
-    ['esc', t('close search or this help')],
+    ['esc', t('close search or this help; go back one page')],
     ['q', t('quit')],
     [t('mouse'), t('click a song, a playlist, a control or the progress bar; the wheel scrolls a list')],
   ];
@@ -429,9 +484,11 @@ export function layout(model: Model, options: RenderOptions): Layout {
     lines.push(controlLine);
     lines.push('');
 
+    // In place of the lists, first that applies: the playlist question, search results, an open page.
     const showingResults = model.results !== null || model.searching;
+    const showingPage = !showingResults && !!model.page;
     const hasFilters = showingResults && model.filters.length > 0;
-    const heights = listHeights(rows, showingResults, hasFilters, upcoming(player).length, model.playlists.length);
+    const heights = listHeights(rows, showingResults || showingPage || !!model.chooser, hasFilters, upcoming(player).length, model.playlists.length);
     // With the lyrics beside them, the lists keep the left part of the screen.
     const placement = lyricsPlacement(model, cols);
     const lyricsCols = placement === 'side' ? Math.max(40, Math.min(60, Math.floor(cols * 0.45))) : cols;
@@ -444,8 +501,8 @@ export function layout(model: Model, options: RenderOptions): Layout {
     const titleWidth = Math.max(8, wide ? listCols - 38 : listCols - 14);
     const pushEntries = (list: Focus, entries: Entry[], height: number, focused: boolean) => {
       for (const { line, index, entry } of entryList(entries, model.cursor[list], height, focused, listOptions)) {
-        if (entry.kind !== 'note') hit(0, listCols, { type: 'row', list, index });
-        if (entry.kind === 'list' || entry.kind === 'album') hit(listCols - 9, listCols, { type: 'playAll', list, index });
+        if (entry.kind !== 'note' && entry.kind !== 'shelf') hit(0, listCols, { type: 'row', list, index });
+        if (entry.kind === 'list' || (entry.kind === 'album' && entry.playlistId)) hit(listCols - 9, listCols, { type: 'playAll', list, index });
         lines.push(line);
       }
     };
@@ -457,6 +514,28 @@ export function layout(model: Model, options: RenderOptions): Layout {
         hit(0, cols, { type: 'focus', list: 'lyrics' });
         lines.push(line);
       }
+    } else if (model.chooser) {
+      // "Add this song to which playlist?": the playlists YouTube Music offers for it.
+      const chooser = model.chooser;
+      lines.push(listTitle(truncate(chooser.title, Math.max(4, listCols - 2)), true, listOptions));
+      if (chooser.loading) lines.push('   ' + paint.dim(t('Loading…')));
+      else if (chooser.choices.length === 0) lines.push('   ' + paint.dim(truncate(t('There is no playlist to add to yet. Create one in YouTube Music first.'), listCols - 4)));
+      const start = scrollStart(chooser.cursor, heights.results, chooser.choices.length);
+      const room = Math.max(8, listCols - 6);
+      const detail = Math.min(24, Math.floor(room * 0.4));
+      for (const [offset, choice] of chooser.choices.slice(start, start + heights.results).entries()) {
+        hit(0, listCols, { type: 'choose', index: start + offset });
+        lines.push(row(start + offset === chooser.cursor, true, [[choice.title, room - detail - 2], [choice.detail, detail, 'right']], listOptions));
+      }
+    } else if (showingPage && model.page) {
+      const page = model.page;
+      // The first two columns of the title go back one page.
+      hit(0, 3, { type: 'back' });
+      lines.push(' ' + paint.dim('‹ ') + (model.focus === 'page' ? paint.bold(paint.blue(truncate(page.title, Math.max(4, listCols - 4)))) : paint.dim(truncate(page.title, Math.max(4, listCols - 4)))));
+      if (page.status === 'loading') lines.push('   ' + paint.dim(t('Loading…')));
+      else if (page.status === 'error') lines.push('   ' + paint.dim(truncate(page.error ?? '', listCols - 4)));
+      else if (page.entries.length === 0) lines.push('   ' + paint.dim(t('Nothing here yet.')));
+      else pushEntries('page', page.entries, heights.results, model.focus === 'page');
     } else if (showingResults) {
       const results = model.results ?? [];
       lines.push(listTitle(t('Search results'), model.focus !== 'lyrics', listOptions));
@@ -471,7 +550,24 @@ export function layout(model: Model, options: RenderOptions): Layout {
     } else {
       const queue = upcoming(player);
       hit(0, listCols, { type: 'focus', list: 'queue' });
-      lines.push(listTitle(queue.length ? `${t('Up next')} (${queue.length})` : t('Up next'), model.focus === 'queue', listOptions));
+      // At the right of the title: autoplay (when the page says how it is set) and clearing the queue.
+      const queueTitle = queue.length ? `${t('Up next')} (${queue.length})` : t('Up next');
+      const tools: Array<[string, Action]> = [];
+      if (typeof player.autoplay === 'boolean') tools.push([player.autoplay ? t('autoplay on') : t('autoplay off'), { type: 'autoplay' }]);
+      if (queue.some((item) => !item.automix)) tools.push([t('clear'), { type: 'clearQueue' }]);
+      const toolsWidth = tools.reduce((sum, [label]) => sum + width(label) + 3, 0);
+      let titleLine = listTitle(queueTitle, model.focus === 'queue', listOptions);
+      // They end where the song lengths below them end (a list line leaves two columns free at the right).
+      if (tools.length > 0 && 1 + width(queueTitle) + 2 + toolsWidth <= listCols - 2) {
+        let at = listCols - 2 - toolsWidth;
+        titleLine += ' '.repeat(at - 1 - width(queueTitle));
+        for (const [label, action] of tools) {
+          hit(at, at + width(label) + 2, action);
+          titleLine += '  ' + paint.dim(label) + ' ';
+          at += width(label) + 3;
+        }
+      }
+      lines.push(titleLine);
       if (queue.length === 0) lines.push('   ' + paint.dim(t('The queue is empty.')));
       const start = scrollStart(model.cursor.queue, heights.queue, queue.length);
       for (const [offset, item] of queue.slice(start, start + heights.queue).entries()) {
@@ -521,15 +617,19 @@ export function layout(model: Model, options: RenderOptions): Layout {
         ? session.link === 'pairing'
           ? t('y allow   n deny   q quit')
           : t('q quit   ? keys')
-        : model.focus === 'lyrics'
+        : model.chooser
+          ? t('enter add   ↑↓ choose   esc cancel')
+          : model.focus === 'lyrics'
           ? lyricsPlacement(model, cols) === 'side'
             ? t('↑↓ scroll   tab lists   L hide lyrics   space play/pause   ? keys   q quit')
             : t('↑↓ scroll   L back to lists   space play/pause   n next   ? keys   q quit')
           : model.results !== null
             ? t('enter open/play   P play all   a play next   f filter   esc close   q quit')
+            : model.page
+              ? t('enter open/play   P play all   A add to playlist   esc back   ? keys   q quit')
             : model.focus === 'playlists'
               ? t('enter open/play   P play playlist   tab lists   / search   ? keys   q quit')
-              : t('space play/pause   n next   / search   tab lists   L lyrics   ? keys   q quit');
+              : t('space play/pause   n next   / search   b browse   L lyrics   ? keys   q quit');
     footer.push(' ' + paint.dim(truncate(keys, cols - 2)));
   }
 

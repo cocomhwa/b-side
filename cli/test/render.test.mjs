@@ -425,6 +425,166 @@ await step('search results show the filters, with the applied one highlighted', 
   assert.ok(narrow.every((l) => app.width(l) <= 30));
 });
 
+// ------------------------------------------------- pages and the playlist question
+
+const nightShift = {
+  id: 'MPREb_night12345', title: 'Night Shift', subtitle: 'The Blue Cats • Album • 2025', thumbnail: null, playlistId: 'OLAK5uy_night', round: false,
+  shelves: [
+    { title: '', items: [
+      { kind: 'song', videoId: 'trk_000001', title: '새벽 코딩', subtitle: '파란 고양이 밴드', trailing: '3:41', inList: true, number: 1, thumbnail: null, playlistId: null, pageId: null },
+      { kind: 'song', videoId: 'trk_000002', title: 'Second Shift', subtitle: 'The Blue Cats', trailing: '4:10', inList: true, number: 2, thumbnail: null, playlistId: null, pageId: null },
+    ] },
+    { title: 'More from The Blue Cats', items: [
+      { kind: 'album', pageId: 'MPREb_dayjob12', playlistId: 'OLAK5uy_dayjob', title: 'Day Job', subtitle: 'Album • 2023', thumbnail: null, videoId: null, trailing: '', inList: false, number: null },
+      { kind: 'album', pageId: 'MPREb_noplay12', playlistId: null, title: 'An album with no play button', subtitle: 'Album', thumbnail: null, videoId: null, trailing: '', inList: false, number: null },
+      { kind: 'artist', pageId: 'UCabcdefghijklmnopqrstuv', title: '파란 고양이 밴드', subtitle: 'Artist', thumbnail: null, videoId: null, playlistId: null, trailing: '', inList: false, number: null },
+      { kind: 'playlist', playlistId: 'PL1', title: 'Focus Mix', subtitle: 'Playlist', thumbnail: null, videoId: null, pageId: null, trailing: '', inList: false, number: null },
+      { kind: 'song', videoId: 'other_00001', title: 'A song outside the album', subtitle: 'Song • Someone', trailing: '', inList: false, number: null, thumbnail: null, playlistId: null, pageId: null },
+    ] },
+  ],
+};
+const pageModel = (overrides = {}, open = []) =>
+  model({ focus: 'page', cursor: { queue: 0, playlists: 0, results: 0, lyrics: 0, page: 0 }, page: { title: 'Browse › Home › Night Shift', entries: app.pageEntries(nightShift, new Set(open), new Map([['PL1', songsOfPL1]]), english), status: 'ready' }, ...overrides });
+const chooserModel = (overrides = {}) =>
+  model({ chooser: { title: 'Add "새벽 코딩" to a playlist', choices: [{ title: 'Lo-fi for Coding', detail: '42 songs' }, { title: '집중 모드', detail: '트랙 18개' }, { title: 'A playlist with a very long name that will not fit on one line of a narrow terminal', detail: '7 songs' }], cursor: 1, loading: false }, ...overrides });
+
+await step('a page is laid out as shelves; an album\'s songs are numbered and stay inside it; playlists open in place', () => {
+  const entries = app.pageEntries(nightShift, new Set(), new Map(), english);
+  assert.deepEqual(entries.map((e) => [e.kind, e.title, e.number, e.videoId || e.pageId || '', e.playlistId || '']), [
+    ['song', '새벽 코딩', 1, 'trk_000001', 'OLAK5uy_night'],
+    ['song', 'Second Shift', 2, 'trk_000002', 'OLAK5uy_night'],
+    ['shelf', 'More from The Blue Cats', undefined, '', ''],
+    ['album', 'Day Job', undefined, 'MPREb_dayjob12', 'OLAK5uy_dayjob'],
+    ['album', 'An album with no play button', undefined, 'MPREb_noplay12', ''],
+    ['artist', '파란 고양이 밴드', undefined, 'UCabcdefghijklmnopqrstuv', ''],
+    ['list', 'Focus Mix', undefined, '', 'PL1'],
+    ['song', 'A song outside the album', undefined, 'other_00001', ''],
+  ]);
+  const opened = app.pageEntries(nightShift, new Set(['PL1']), new Map([['PL1', songsOfPL1]]), english);
+  assert.deepEqual(opened.slice(6, 10).map((e) => [e.kind, e.open ?? null]), [['list', true], ['track', null], ['track', null], ['note', null]]);
+  assert.deepEqual(app.browseEntries(korean).map((e) => [e.kind, e.pageId, e.title]), [['place', 'home', '홈'], ['place', 'charts', '차트'], ['place', 'new', '새 앨범'], ['place', 'history', '최근 들은 곡']]);
+});
+
+await step('an open page takes the place of the lists: its path, numbers, where each line leads, and what a click does', () => {
+  const screen = app.layout(pageModel(), { cols: 100, rows: 30, t: english, paint: plain });
+  const text = screen.lines.join('\n');
+  assert.ok(!text.includes('Up next') && !text.includes('Playlists'));
+  const title = screen.lines.findIndex((line) => line.includes('Browse › Home › Night Shift'));
+  assert.ok(title > 0 && screen.lines[title].includes('‹'));
+  assert.match(screen.lines[title + 1], /^ > {3}1\. 새벽 코딩 .* 3:41 +$/);
+  assert.match(screen.lines[title + 3], /^ More from The Blue Cats$/);
+  assert.match(screen.lines[title + 4], /Day Job .* ▶ +$/, 'an album that can be played shows the play mark');
+  assert.match(screen.lines[title + 5], /An album with no play button .* › +$/);
+  assert.match(screen.lines[title + 6], /파란 고양이 밴드 .* › +$/);
+  assert.match(screen.lines[title + 7], /▸ Focus Mix .* ▶ +$/);
+  assert.ok(screen.lines.at(-1).includes('esc back') && screen.lines.at(-1).includes('A add to playlist'));
+  // Clicks: back on the mark before the path; a song; the title of a shelf does nothing; an album's play mark.
+  assert.deepEqual(app.actionAt(screen.hits, title, 1), { type: 'back' });
+  assert.equal(app.actionAt(screen.hits, title, 20), null);
+  assert.deepEqual(app.actionAt(screen.hits, title + 2, 20), { type: 'row', list: 'page', index: 1 });
+  assert.equal(app.actionAt(screen.hits, title + 3, 20), null);
+  assert.deepEqual(app.actionAt(screen.hits, title + 4, 20), { type: 'row', list: 'page', index: 3 });
+  assert.deepEqual(app.actionAt(screen.hits, title + 4, 97), { type: 'playAll', list: 'page', index: 3 });
+  assert.deepEqual(app.actionAt(screen.hits, title + 5, 97), { type: 'row', list: 'page', index: 4 }, 'no play mark, so the whole line opens the album');
+  // A search comes first; closing it brings the page back.
+  const searching = app.layout(pageModel({ results: searchResults, focus: 'results' }), { cols: 100, rows: 30, t: english, paint: plain }).lines.join('\n');
+  assert.ok(searching.includes('Search results') && !searching.includes('Night Shift ›') && !searching.includes('More from The Blue Cats'));
+  const said = (page) => app.layout(pageModel({ page }), { cols: 100, rows: 30, t: korean, paint: plain }).lines.join('\n');
+  assert.ok(said({ title: '둘러보기 › 홈', entries: [], status: 'loading' }).includes('불러오는 중…'));
+  assert.ok(said({ title: '둘러보기 › 홈', entries: [], status: 'error', error: 'YouTube Music에 보낸 요청이 실패했습니다.' }).includes('요청이 실패했습니다'));
+  assert.ok(said({ title: '둘러보기 › 홈', entries: [], status: 'ready' }).includes('아직 아무것도 없습니다.'));
+});
+
+await step('"add to which playlist?" shows the playlists; a click or Enter picks one; nothing else is clickable', () => {
+  const screen = app.layout(chooserModel(), { cols: 90, rows: 24, t: english, paint: plain });
+  const title = screen.lines.findIndex((line) => line.includes('Add "새벽 코딩" to a playlist'));
+  assert.ok(title > 0);
+  assert.match(screen.lines[title + 1], /^ {3}Lo-fi for Coding .* 42 songs +$/);
+  assert.match(screen.lines[title + 2], /^ > 집중 모드 .* 트랙 18개 +$/);
+  assert.equal(screen.lines.at(-1).trim(), 'enter add   ↑↓ choose   esc cancel');
+  assert.deepEqual(app.actionAt(screen.hits, title + 1, 10), { type: 'choose', index: 0 });
+  assert.deepEqual(app.actionAt(screen.hits, title + 3, 10), { type: 'choose', index: 2 });
+  assert.ok(!screen.lines.join('\n').includes('Up next'));
+  assert.ok(app.layout(chooserModel({ chooser: { title: 'Add', choices: [], cursor: 0, loading: true } }), { cols: 90, rows: 24, t: english, paint: plain }).lines.join('\n').includes('Loading…'));
+  assert.ok(app.layout(chooserModel({ chooser: { title: 'Add', choices: [], cursor: 0, loading: false } }), { cols: 90, rows: 24, t: english, paint: plain }).lines.join('\n').includes('no playlist to add to'));
+});
+
+await step('the queue title offers autoplay and clearing, only when they apply', () => {
+  const at = (overrides, cols = 90) => {
+    const screen = app.layout(model({ session: session('connected', { player: player(overrides) }) }), { cols, rows: 24, t: english, paint: plain });
+    const row = screen.lines.findIndex((line) => line.includes('Up next'));
+    return { screen, row, line: screen.lines[row] };
+  };
+  const on = at({ autoplay: true });
+  assert.match(on.line, /^ Up next \(5\) +autoplay on +clear +$/);
+  assert.deepEqual(app.actionAt(on.screen.hits, on.row, on.line.indexOf('autoplay on') + 2), { type: 'autoplay' });
+  assert.deepEqual(app.actionAt(on.screen.hits, on.row, on.line.indexOf('clear') + 1), { type: 'clearQueue' });
+  assert.deepEqual(app.actionAt(on.screen.hits, on.row, 5), { type: 'focus', list: 'queue' });
+  assert.ok(at({ autoplay: false }).line.includes('autoplay off'));
+  // The page does not say (limited mode, an older Chrome extension): no autoplay switch.
+  assert.ok(!at({ autoplay: null }).line.includes('autoplay'));
+  assert.ok(!at({}).line.includes('autoplay'));
+  // Only what autoplay suggests is left: nothing to clear.
+  const suggestionsOnly = at({ autoplay: true, queue: player().queue.filter((item) => item.selected || item.automix) });
+  assert.ok(suggestionsOnly.line.includes('autoplay on') && !suggestionsOnly.line.includes('clear'));
+  // Too narrow for them: the title alone.
+  assert.equal(at({ autoplay: true }, 24).line.trim(), 'Up next (5)');
+});
+
+await step('pages, the playlist question and the queue tools fit every terminal size, in both languages', () => {
+  const words = { status: 'ready', text: Array.from({ length: 30 }, (_, index) => `가사 line ${index + 1}`).join('\n'), source: 'Source: LyricFind' };
+  const variants = [pageModel(), pageModel({ cursor: { queue: 0, playlists: 0, results: 0, lyrics: 0, page: 7 } }, ['PL1']), pageModel({ lyrics: words }), pageModel({ page: { title: '둘러보기 › 홈 › '.repeat(8), entries: app.browseEntries(korean), status: 'ready' } }), chooserModel(), chooserModel({ lyrics: words }), model({ session: session('connected', { player: player({ autoplay: true }) }) }), model({ session: session('connected', { player: player({ autoplay: false }) }), lyrics: words, focus: 'queue' })];
+  let checked = 0;
+  for (const m of variants) {
+    for (const t of [english, korean]) {
+      for (const cols of [20, 34, 47, 60, 80, 99, 100, 131, 200]) {
+        for (const rows of [6, 12, 24, 50]) {
+          for (const paint of [plain, colored]) {
+            const screen = app.layout(m, { cols, rows, t, paint });
+            assert.equal(screen.lines.length, rows);
+            for (const line of screen.lines) {
+              const w = app.width(app.stripAnsi(line));
+              assert.ok(w <= cols, `${cols}x${rows}: a line is ${w} wide: ${JSON.stringify(app.stripAnsi(line))}`);
+              checked++;
+            }
+            for (const hit of screen.hits) assert.ok(hit.row < rows - 3 && hit.from >= 0 && hit.from < cols && hit.to > hit.from, 'a click region is off the screen');
+          }
+        }
+      }
+    }
+  }
+  assert.ok(checked > 20000);
+});
+
+await step('pages, playlists to add to, and song links from outside are rebuilt; only our own pages are named', () => {
+  for (const good of ['home', 'charts', 'new', 'history', 'MPREb_night12345', 'UCabcdefghijklmnopqrstuv']) assert.equal(app.safePageId(good), good);
+  for (const bad of ['FEmusic_home', 'VLPLabc', 'MPREb_x', 'UCshort', 'home ', '../home', 'https://x', '', null, 7, {}, 'constructor']) assert.equal(app.safePageId(bad), '', JSON.stringify(bad));
+  const page = app.toPage({
+    title: 'Night\u001b[2J Shift', subtitle: 'Album\u202e', thumbnail: 'http://insecure/cover', playlistId: 'OLAK5uy_night', round: 1,
+    shelves: [
+      { title: 'Songs', items: [{ kind: 'song', videoId: 'trk_000001', title: 'One\u0007', subtitle: 'Band', trailing: '3:41', inList: true, number: 1 }, { kind: 'song', videoId: 'x y' }, { kind: 'song', videoId: 'trk_000002', number: 'two', inList: 'yes' }] },
+      { title: 'Rest', items: [{ kind: 'album', pageId: 'UCabcdefghijklmnopqrstuv', title: 'An artist id is not an album' }, { kind: 'artist', pageId: 'UCabcdefghijklmnopqrstuv', title: 'Segfault', playlistId: 'PLignored' }, { kind: 'playlist', playlistId: 'PL ok' }, { kind: 'album', pageId: 'MPREb_dayjob12', playlistId: 'has space' }] },
+      { title: 'Nothing usable', items: [null, 5, { kind: 'song' }] },
+      'not a shelf',
+    ],
+  }, 'MPREb_night12345');
+  assert.deepEqual([page.id, page.title, page.subtitle, page.thumbnail, page.playlistId, page.round], ['MPREb_night12345', 'Night [2J Shift', 'Album ', null, 'OLAK5uy_night', false]);
+  assert.deepEqual(page.shelves.map((shelf) => [shelf.title, shelf.items.map((item) => [item.kind, item.videoId || item.pageId, item.number, item.inList, item.playlistId])]), [
+    ['Songs', [['song', 'trk_000001', 1, true, null], ['song', 'trk_000002', null, false, null]]],
+    ['Rest', [['artist', 'UCabcdefghijklmnopqrstuv', null, false, null], ['album', 'MPREb_dayjob12', null, false, null]]],
+  ]);
+  assert.equal(page.shelves[0].items[0].title, 'One ');
+  assert.deepEqual(app.toPage('nonsense', 'home'), { id: 'home', title: '', subtitle: '', thumbnail: null, playlistId: null, round: false, shelves: [] });
+  assert.deepEqual(app.toAddTargets([{ id: 'PLmine-1', title: 'Lo-fi\u001b[31m', subtitle: '42 songs' }, { id: 'bad id', title: 'Dropped' }, { id: 'PLnotitle' }, null]), [{ id: 'PLmine-1', title: 'Lo-fi [31m', subtitle: '42 songs', thumbnail: null }]);
+  assert.deepEqual(app.toAddTargets('nonsense'), []);
+  assert.deepEqual(app.toAddResult({ added: true, duplicate: true, keys: ['status'] }), { added: true, duplicate: false, keys: [] });
+  assert.deepEqual(app.toAddResult({ added: 'yes', duplicate: true }), { added: false, duplicate: true, keys: [] });
+  assert.deepEqual(app.toAddResult(null), { added: false, duplicate: false, keys: [] });
+  assert.deepEqual(app.toAddResult({ keys: ['status', 'actions', 'has space', '\u001b[2J', 7, 'x'.repeat(50), 'addToToastAction'] }), { added: false, duplicate: false, keys: ['status', 'actions', 'addToToastAction'] });
+  assert.deepEqual(app.toSongLinks({ albumId: 'MPREb_night12345', artistId: 'UCabcdefghijklmnopqrstuv' }, 'song_abc123'), { videoId: 'song_abc123', albumId: 'MPREb_night12345', artistId: 'UCabcdefghijklmnopqrstuv' });
+  assert.deepEqual(app.toSongLinks({ albumId: 'UCabcdefghijklmnopqrstuv', artistId: 'javascript:alert(1)' }, 'song_abc123'), { videoId: 'song_abc123', albumId: null, artistId: null });
+});
+
 // ------------------------------------------------------------------ lyrics
 
 const words = {

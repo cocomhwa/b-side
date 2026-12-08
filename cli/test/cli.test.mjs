@@ -56,6 +56,7 @@ function makeState(overrides = {}) {
       { index: 2, videoId: 'vid3', title: '디버그 왈츠', artist: '스택 트레이스', duration: '3:15', selected: false, automix: true },
     ],
     playlistId: 'PL1',
+    autoplay: true,
     source: { hook: true, store: true },
     ...overrides,
   };
@@ -165,6 +166,34 @@ const controls = (message, chrome) => {
         ],
       },
     };
+  }
+  if (message.name === 'queueClear') {
+    const selected = s.queue.findIndex((item) => item.selected);
+    chrome.state = { ...s, queue: s.queue.filter((item, index) => index <= selected || item.automix) };
+  }
+  if (message.name === 'setAutoplay') {
+    const on = message.args.enabled === true;
+    // As the real page script: with autoplay off, what it would have suggested is not listed.
+    chrome.state = { ...s, autoplay: on, queue: on ? makeState().queue.filter((item) => item.automix || s.queue.some((kept) => kept.videoId === item.videoId)) : s.queue.filter((item) => !item.automix) };
+  }
+  if (message.name === 'getAddTargets') {
+    return { data: [{ id: 'PLmine-1', title: 'Lo-fi for Coding', subtitle: '42 songs' }, { id: 'no good', title: 'Dropped' }, { id: 'PLmine-2', title: '집중 모드', subtitle: '18 songs' }] };
+  }
+  if (message.name === 'addToPlaylist') {
+    if (message.args.videoId === 'oddanswer1') return { data: { added: false, duplicate: false, keys: ['status', 'actions', 'not a name!'] } };
+    return { data: message.args.playlistId === 'PLmine-2' ? { added: false, duplicate: true } : { added: true, duplicate: false } };
+  }
+  if (message.name === 'getSongLinks') return { data: { albumId: 'MPREb_night12345', artistId: 'UCabcdefghijklmnopqrstuv' } };
+  if (message.name === 'getPage') {
+    if (message.args.pageId === 'MPREb_night12345') {
+      return { data: { title: 'Night Shift', subtitle: 'The Blue Cats • Album • 2025', playlistId: 'OLAK5uy_night', shelves: [
+        { title: '', items: [{ kind: 'song', videoId: 'trk_000001', title: 'Midnight Commit', subtitle: 'The Blue Cats', trailing: '3:41', inList: true, number: 1 }, { kind: 'song', videoId: 'trk_000002', title: 'Second Shift', subtitle: 'The Blue Cats', trailing: '4:10', inList: true, number: 2 }] },
+      ] } };
+    }
+    return { data: { title: '', shelves: [
+      { title: 'Quick picks', items: [{ kind: 'song', videoId: 'quick_00001', title: 'Type Error\u001b[2J', subtitle: 'Song • The Compilers' }, { kind: 'song', videoId: 'no good', title: 'Dropped pick' }] },
+      { title: 'Albums for you', items: [{ kind: 'album', pageId: 'MPREb_night12345', playlistId: 'OLAK5uy_night', title: 'Night Shift', subtitle: 'Album • The Blue Cats' }, { kind: 'artist', pageId: 'UCabcdefghijklmnopqrstuv', title: 'Segfault', subtitle: 'Artist' }] },
+    ] } };
   }
   if (message.name === 'getLyrics') {
     if (message.args.videoId === 'nowords1') return { data: { videoId: 'nowords1', lyrics: null, source: '' } };
@@ -350,6 +379,50 @@ await step('lyrics prints the words of the song that is playing, cleaned, with t
   const idle = await bside(['lyrics'], { dir });
   assert.equal(idle.code, 1);
   assert.match(idle.stderr, /Nothing is playing/);
+  chrome.state = makeState();
+});
+
+await step('save lists the playlists the playing song can go into and adds it to one; clear and autoplay work on the queue', async () => {
+  const list = await bside(['save'], { dir });
+  assert.equal(list.code, 0, list.stderr);
+  assert.deepEqual(chrome.commands.at(-1), { name: 'getAddTargets', args: { videoId: chrome.state.track.videoId } });
+  assert.match(list.stdout, /^1\s+Lo-fi for Coding\s+42 songs\n2\s+집중 모드\s+18 songs\n/);
+  assert.ok(!list.stdout.includes('Dropped'));
+  assert.match(list.stdout, /bside save <number>/);
+  assert.ok(!chrome.commands.some((c) => c.name === 'addToPlaylist'), 'listing must not add anything');
+
+  const added = await bside(['save', '1'], { dir });
+  assert.equal(added.code, 0, added.stderr);
+  assert.deepEqual(chrome.commands.at(-1), { name: 'addToPlaylist', args: { videoId: chrome.state.track.videoId, playlistId: 'PLmine-1' } });
+  assert.match(added.stdout, /^Added ".+" to Lo-fi for Coding\n$/);
+  const twice = await bside(['save', '2'], { dir });
+  assert.match(twice.stdout, /is already in 집중 모드; nothing was added/);
+  const before = chrome.commands.filter((c) => c.name === 'addToPlaylist').length;
+  assert.equal((await bside(['save', '3'], { dir })).code, 2);
+  assert.equal((await bside(['save', 'all'], { dir })).code, 2);
+  assert.equal(chrome.commands.filter((c) => c.name === 'addToPlaylist').length, before, 'a number that is not on the list adds nothing');
+  assert.deepEqual(JSON.parse((await bside(['save', '1', '--json'], { dir })).stdout), { videoId: chrome.state.track.videoId, playlistId: 'PLmine-1', added: true, duplicate: false });
+  // An answer B-Side does not know: said to have failed; with --json, the names of the answer's parts come along.
+  chrome.state = makeState({ track: song('oddanswer1', 'Odd', 'Answer') });
+  const odd = await bside(['save', '1'], { dir });
+  assert.equal(odd.code, 1);
+  assert.match(odd.stderr, /Could not add the song to the playlist/);
+  assert.deepEqual(JSON.parse((await bside(['save', '1', '--json'], { dir })).stdout), { videoId: 'oddanswer1', playlistId: 'PLmine-1', added: false, duplicate: false, answer: ['status', 'actions'] });
+  chrome.state = makeState();
+
+  assert.equal((await bside(['autoplay'], { dir })).stdout, 'Autoplay is on\n');
+  assert.equal((await bside(['autoplay', 'off'], { dir })).stdout, 'Autoplay is off\n');
+  assert.deepEqual(chrome.commands.at(-1), { name: 'setAutoplay', args: { enabled: false } });
+  const sets = chrome.commands.filter((c) => c.name === 'setAutoplay').length;
+  assert.equal((await bside(['autoplay', 'off'], { dir })).stdout, 'Autoplay is off\n');
+  assert.equal(chrome.commands.filter((c) => c.name === 'setAutoplay').length, sets, 'already off: nothing is sent');
+  assert.deepEqual(JSON.parse((await bside(['autoplay', 'on', '--json'], { dir })).stdout), { autoplay: true });
+  assert.equal((await bside(['autoplay', 'maybe'], { dir })).code, 2);
+
+  const cleared = await bside(['clear'], { dir });
+  assert.equal(cleared.stdout, 'The queue is empty.\n');
+  assert.ok(chrome.commands.some((c) => c.name === 'queueClear'));
+  assert.deepEqual(chrome.state.queue.map((item) => item.videoId), ['vid1', 'vid3'], 'the playing song and what autoplay suggests stay');
   chrome.state = makeState();
 });
 
@@ -613,6 +686,55 @@ await step('in the full-screen player, L shows the lyrics: in place of the lists
   const side = visible(wide.output);
   assert.ok(side.includes('Up next') && side.includes('Playlists') && side.includes('│'), 'the lists must stay beside the lyrics on a wide terminal');
   assert.ok(side.includes('First line of the song') && side.includes('L hide lyrics'), 'the lyrics were not there from the start of the third run');
+});
+
+await step('in the full-screen player: Browse and its pages, adding a song to a playlist, clearing the queue and autoplay', async () => {
+  chrome = fakeChrome(port, { onCommand: controls });
+  const browseDir = configFolder(port);
+  const count = (name) => chrome.commands.filter((c) => c.name === name).length;
+  let run;
+  try {
+    run = await inTerminal(
+      [
+        // b: Browse. Enter on its first line: Home.
+        [(out) => visible(out).includes('b browse'), 'b'],
+        [(out) => visible(out).includes('Recently played'), '\r'],
+        // On Home the first song is selected (never the title of a shelf); one down is the album, past the next title.
+        [(out) => visible(out).includes('Browse › Home') && visible(out).includes('Albums for you'), 'j'],
+        [() => true, '\r', 300],
+        // The album's page. A on its first song asks which playlist; Enter adds it to the first.
+        [(out) => visible(out).includes('1. Midnight Commit'), 'A'],
+        [(out) => visible(out).includes('Add "Midnight Commit" to a playlist') && visible(out).includes('집중 모드'), '\r'],
+        // Back one page with Esc, then b closes Browse; C clears the queue and t switches autoplay.
+        [(out) => visible(out).includes('Added to Lo-fi for Coding'), '\x1b'],
+        // (Esc and the next key typed together would read as Alt+key: wait until Home is back.)
+        [(out) => visible(out).lastIndexOf('Quick picks') > visible(out).lastIndexOf('2. Second Shift'), 'b'],
+        [(out) => visible(out).lastIndexOf('Up next') > visible(out).lastIndexOf('Browse ›'), 'C'],
+        [() => count('queueClear') === 1, 't'],
+        [(out) => count('setAutoplay') === 1 && visible(out).includes('autoplay off'), 'o'],
+        // o: the album of the selected song opens as a page, under Browse.
+        [(out) => visible(out).lastIndexOf('Browse › Night Shift') > visible(out).lastIndexOf('Up next'), 'q'],
+      ],
+      { dir: browseDir },
+    );
+  } catch (error) {
+    chrome.stop();
+    if (error.code === 'ENOENT') return; // no python3 on this system
+    throw error;
+  }
+  chrome.stop();
+  assert.equal(run.timedOut, false, `the player did not exit; last screen:\n${visible(run.output).slice(-800)}`);
+  const text = visible(run.output);
+  for (const expected of ['Home', 'Charts', 'New albums', 'Recently played', 'Quick picks', 'Type Error [2J', 'Night Shift', 'Segfault', 'Browse › Home › Night Shift', '2. Second Shift', 'Lo-fi for Coding', 'autoplay on', 'autoplay off', 'clear']) {
+    assert.ok(text.includes(expected), `never showed: ${expected}; commands: ${JSON.stringify(chrome.commands.slice(-6))}; last screen:\n${text.slice(-900)}`);
+  }
+  assert.ok(!text.includes('Dropped pick') && !run.output.includes('Error\x1b[2J'), 'what does not look right is left out, and no escape sequence gets through');
+  assert.deepEqual(chrome.commands.filter((c) => c.name === 'getPage').map((c) => c.args.pageId), ['home', 'MPREb_night12345', 'MPREb_night12345']);
+  assert.deepEqual(chrome.commands.find((c) => c.name === 'getAddTargets').args, { videoId: 'trk_000001' });
+  assert.deepEqual(chrome.commands.filter((c) => c.name === 'addToPlaylist').map((c) => c.args), [{ videoId: 'trk_000001', playlistId: 'PLmine-1' }]);
+  assert.deepEqual(chrome.commands.find((c) => c.name === 'setAutoplay').args, { enabled: false });
+  assert.equal(count('getSongLinks'), 1);
+  assert.ok(!chrome.commands.some((c) => c.name === 'playVideo'), 'browsing must not start playback');
 });
 
 await step('in the full-screen player, approval needs an explicit y; other keys do not approve', async () => {

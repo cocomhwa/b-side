@@ -1,6 +1,6 @@
 {
   "name": "b-side-cli",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "B-Side in your terminal: YouTube Music on the side of wherever you work (unofficial).",
   "private": true,
   "license": "GPL-3.0-only",

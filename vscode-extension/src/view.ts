@@ -3,7 +3,8 @@
 import * as vscode from 'vscode';
 import * as crypto from 'crypto';
 import { uiLanguage } from './i18n';
-import { Lyrics, Playlist, PlaylistTracks, Progress, SearchResponse, Session } from '../../core/protocol';
+import { safeId, safeText } from '../../core/link';
+import { Lyrics, Page, Playlist, PlaylistTracks, Progress, SearchResponse, Session } from '../../core/protocol';
 
 export interface PlaylistsState {
   items: Playlist[];
@@ -34,6 +35,9 @@ export interface ViewHost {
   command(name: string, args: unknown): void;
   search(query: string, params: string | null): Promise<SearchResponse>;
   playlistTracks(playlistId: string): Promise<PlaylistTracks>;
+  page(pageId: string): Promise<Page>;
+  /** Asks which playlist, then adds the song to it. */
+  addToPlaylist(videoId: string, title: string): void;
   lyrics(videoId: string): Promise<Lyrics>;
   copyLyrics(videoId: string): void;
   lyricsPrefs(): LyricsPrefs;
@@ -58,6 +62,8 @@ const SIDEBAR_COMMANDS = new Set([
   'playQueueIndex',
   'playVideo',
   'queueAdd',
+  'queueClear',
+  'setAutoplay',
 ]);
 
 export class PlayerView implements vscode.WebviewViewProvider {
@@ -100,6 +106,18 @@ export class PlayerView implements vscode.WebviewViewProvider {
 
   postConfig(): void {
     this.post({ type: 'config', config: { queuePreviewCount: this.host.queuePreviewCount(), port: this.host.port(), lyrics: this.host.lyricsPrefs() } });
+  }
+
+  /** Says what an action led to, in the sidebar itself. False when the sidebar is not on screen to say it. */
+  toast(text: string, tone: 'ok' | 'warn' | 'error'): boolean {
+    if (!this.view?.visible) return false;
+    this.post({ type: 'toast', text, tone });
+    return true;
+  }
+
+  /** Opens a page (an album, an artist) in the sidebar: "Go to album" from the right-click menu. */
+  openPage(pageId: string): void {
+    this.post({ type: 'openPage', pageId });
   }
 
   /** Rebuilds the page so it comes up in the newly chosen language. */
@@ -155,6 +173,21 @@ export class PlayerView implements vscode.WebviewViewProvider {
           ({ tracks, hasMore }) => this.post({ type: 'playlistTracks', requestId, playlistId, tracks, hasMore }),
           (error: Error) => this.post({ type: 'playlistTracks', requestId, playlistId, error: error.message }),
         );
+        break;
+      }
+      case 'page': {
+        const requestId = m.requestId;
+        const pageId = m.pageId;
+        if (typeof pageId !== 'string') break;
+        this.host.page(pageId).then(
+          (page) => this.post({ type: 'page', requestId, pageId, page }),
+          (error: Error) => this.post({ type: 'page', requestId, pageId, error: error.message }),
+        );
+        break;
+      }
+      case 'addToPlaylist': {
+        const videoId = safeId(m.videoId, 64);
+        if (videoId) this.host.addToPlaylist(videoId, safeText(m.title, 120));
         break;
       }
       case 'lyrics': {

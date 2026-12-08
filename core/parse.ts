@@ -1,9 +1,10 @@
 // Rebuilds the answers to `getPlaylists`, `getPlaylistTracks`, `getLyrics`,
-// `find` and `search` field by field. They come from the web page, so nothing in them is
+// `getPage`, `getAddTargets`, `addToPlaylist`, `getSongLinks`, `find` and
+// `search` field by field. They come from the web page, so nothing in them is
 // taken as given.
 
 import { httpsUrl, safeId, safeText } from './link';
-import { Lyrics, Playlist, PlaylistTracks, SearchFilter, SearchResponse, SearchResult } from './protocol';
+import { AddResult, AddTarget, Lyrics, Page, PageItem, PageShelf, Playlist, PlaylistTracks, SearchFilter, SearchResponse, SearchResult, SongLinks } from './protocol';
 
 export function toPlaylists(data: unknown, untitled: string): Playlist[] {
   if (!Array.isArray(data)) return [];
@@ -48,6 +49,81 @@ export function toLyrics(data: unknown, videoId: string): Lyrics {
       : [];
   const lyrics = lines.join('\n').trim();
   return { videoId, lyrics: lyrics || null, source: lyrics ? safeText(d.source, 120).trim() : '' };
+}
+
+/** The fixed pages, by the names every part of B-Side uses for them. */
+export const FIXED_PAGES = ['home', 'charts', 'new', 'history'] as const;
+
+/** A page is one of the fixed ones, an album (MPREb_…) or an artist (UC…); anything else is not asked for. */
+export function safePageId(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  if ((FIXED_PAGES as readonly string[]).includes(value)) return value;
+  return /^(MPREb_[A-Za-z0-9_-]{6,40}|UC[A-Za-z0-9_-]{20,30})$/.test(value) ? value : '';
+}
+
+function toPageItem(raw: unknown): PageItem | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const base = { title: safeText(r.title), subtitle: safeText(r.subtitle), thumbnail: httpsUrl(r.thumbnail), trailing: '', inList: false, number: null };
+  const videoId = safeId(r.videoId, 64) || null;
+  const playlistId = safeId(r.playlistId, 128) || null;
+  const pageId = safePageId(r.pageId) || null;
+  if (r.kind === 'song' && videoId) {
+    const number = typeof r.number === 'number' && Number.isInteger(r.number) && r.number > 0 && r.number < 1000 ? r.number : null;
+    return { ...base, kind: 'song', videoId, playlistId: null, pageId: null, trailing: safeText(r.trailing, 16), inList: r.inList === true, number };
+  }
+  if (r.kind === 'playlist' && playlistId) return { ...base, kind: 'playlist', videoId: null, playlistId, pageId: null };
+  if (r.kind === 'album' && pageId && pageId.startsWith('MPREb_')) return { ...base, kind: 'album', videoId: null, playlistId, pageId };
+  if (r.kind === 'artist' && pageId && pageId.startsWith('UC')) return { ...base, kind: 'artist', videoId: null, playlistId: null, pageId };
+  return null;
+}
+
+export function toPage(data: unknown, pageId: string): Page {
+  const d = (data && typeof data === 'object' ? data : {}) as Record<string, unknown>;
+  const shelves: PageShelf[] = [];
+  for (const raw of Array.isArray(d.shelves) ? d.shelves.slice(0, 30) : []) {
+    if (!raw || typeof raw !== 'object') continue;
+    const s = raw as Record<string, unknown>;
+    const items = (Array.isArray(s.items) ? s.items.slice(0, 100) : []).map(toPageItem).filter((item): item is PageItem => item !== null);
+    if (items.length > 0) shelves.push({ title: safeText(s.title, 120), items });
+  }
+  return {
+    id: pageId,
+    title: safeText(d.title, 200),
+    subtitle: safeText(d.subtitle, 200),
+    thumbnail: httpsUrl(d.thumbnail),
+    playlistId: safeId(d.playlistId, 128) || null,
+    round: d.round === true,
+    shelves,
+  };
+}
+
+export function toAddTargets(data: unknown): AddTarget[] {
+  if (!Array.isArray(data)) return [];
+  const out: AddTarget[] = [];
+  for (const raw of data.slice(0, 300)) {
+    if (!raw || typeof raw !== 'object') continue;
+    const t = raw as Record<string, unknown>;
+    const id = safeId(t.id, 128);
+    const title = safeText(t.title);
+    if (id && title) out.push({ id, title, subtitle: safeText(t.subtitle, 80), thumbnail: httpsUrl(t.thumbnail) });
+  }
+  return out;
+}
+
+export function toAddResult(data: unknown): AddResult {
+  const d = (data && typeof data === 'object' ? data : {}) as Record<string, unknown>;
+  const added = d.added === true;
+  const duplicate = !added && d.duplicate === true;
+  const keys = added || duplicate || !Array.isArray(d.keys) ? [] : d.keys.filter((key): key is string => typeof key === 'string' && /^[A-Za-z]{3,40}$/.test(key)).slice(0, 60);
+  return { added, duplicate, keys };
+}
+
+export function toSongLinks(data: unknown, videoId: string): SongLinks {
+  const d = (data && typeof data === 'object' ? data : {}) as Record<string, unknown>;
+  const album = safePageId(d.albumId);
+  const artist = safePageId(d.artistId);
+  return { videoId, albumId: album.startsWith('MPREb_') ? album : null, artistId: artist.startsWith('UC') ? artist : null };
 }
 
 /** A filter value is opaque to us, but it is only ever base64-like text (sometimes %-encoded). */

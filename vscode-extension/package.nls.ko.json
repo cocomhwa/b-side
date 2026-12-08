@@ -29,5 +29,11 @@
   "config.language.autoLabel": "자동",
   "config.language.auto": "VS Code의 표시 언어를 따릅니다.",
   "config.language.en": "항상 영어로 표시합니다.",
-  "config.language.ko": "항상 한국어로 표시합니다."
+  "config.language.ko": "항상 한국어로 표시합니다.",
+  "command.addToPlaylist": "현재 곡을 재생목록에 추가…",
+  "command.clearQueue": "큐 비우기",
+  "command.toggleAutoplay": "자동재생 켜기/끄기",
+  "command.ctx.addToPlaylist": "재생목록에 추가…",
+  "command.ctx.goToAlbum": "앨범으로 이동",
+  "command.ctx.goToArtist": "아티스트로 이동"
 }

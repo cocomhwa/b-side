@@ -1,9 +1,10 @@
 // Requests every front end makes the same way: searching (with the fallback
-// for an older Chrome extension), listing a playlist's songs, and lyrics.
+// for an older Chrome extension), listing a playlist's songs, lyrics, the
+// pages of Browse, and adding a song to a playlist.
 
 import { Link, safeId } from './link';
-import { safeFilterParams, toLyrics, toPlaylistTracks, toSearchResponse } from './parse';
-import { Lyrics, PlaylistTracks, SearchResponse } from './protocol';
+import { safeFilterParams, safePageId, toAddResult, toAddTargets, toLyrics, toPage, toPlaylistTracks, toSearchResponse, toSongLinks } from './parse';
+import { AddResult, AddTarget, Lyrics, Page, PlaylistTracks, SearchResponse, SongLinks } from './protocol';
 
 /**
  * Searches, optionally with one of the filters a previous search offered.
@@ -29,4 +30,34 @@ export async function songLyrics(link: Link, videoId: string): Promise<Lyrics> {
   const id = safeId(videoId, 64);
   if (!id) throw new Error('missing_song');
   return toLyrics(await link.send('getLyrics', { videoId: id }), id);
+}
+
+function song(videoId: string): string {
+  const id = safeId(videoId, 64);
+  if (!id) throw new Error('missing_song');
+  return id;
+}
+
+/** A page of Browse: `home`, `charts`, `new`, `history`, or the id of an album or an artist. */
+export async function musicPage(link: Link, pageId: string): Promise<Page> {
+  const id = safePageId(pageId);
+  if (!id) throw new Error('unknown_page');
+  return toPage(await link.send('getPage', { pageId: id }), id);
+}
+
+/** The playlists a song can be added to. */
+export async function addTargets(link: Link, videoId: string): Promise<AddTarget[]> {
+  return toAddTargets(await link.send('getAddTargets', { videoId: song(videoId) }));
+}
+
+/** Adds a song to one of those playlists. This is the only thing in B-Side, besides a like, that changes the library. */
+export async function addToPlaylist(link: Link, videoId: string, playlistId: string): Promise<AddResult> {
+  const list = safeId(playlistId, 128);
+  if (!list) throw new Error('playlist_not_offered');
+  return toAddResult(await link.send('addToPlaylist', { videoId: song(videoId), playlistId: list }));
+}
+
+export async function songLinks(link: Link, videoId: string): Promise<SongLinks> {
+  const id = song(videoId);
+  return toSongLinks(await link.send('getSongLinks', { videoId: id }), id);
 }

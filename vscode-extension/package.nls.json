@@ -29,5 +29,11 @@
   "config.language.autoLabel": "Auto",
   "config.language.auto": "Follow VS Code's display language.",
   "config.language.en": "Always English.",
-  "config.language.ko": "Always Korean."
+  "config.language.ko": "Always Korean.",
+  "command.addToPlaylist": "Add Current Song to Playlist…",
+  "command.clearQueue": "Clear Queue",
+  "command.toggleAutoplay": "Toggle Autoplay",
+  "command.ctx.addToPlaylist": "Add to Playlist…",
+  "command.ctx.goToAlbum": "Go to Album",
+  "command.ctx.goToArtist": "Go to Artist"
 }

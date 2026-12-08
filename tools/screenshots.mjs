@@ -124,7 +124,7 @@ function terminalScreen(language) {
     track: { videoId: 'v0', title: songs[0][0], artist: songs[0][1], album: korean ? '야간 작업' : 'Night Shift', thumbnail: 'https://lh3.googleusercontent.com/cover', durationSec: 221, likeStatus: 'LIKE' },
     playing: true, buffering: false, adPlaying: false, positionSec: 84, volume: 65, muted: false, repeat: 'ALL',
     queue: songs.map(([title, artist, duration], index) => ({ index, videoId: 'v' + index, title, artist, duration, thumbnail: null, selected: index === 0, automix: index >= 4 })),
-    playlistId: 'PL1', source: { hook: true, store: true },
+    playlistId: 'PL1', autoplay: true, source: { hook: true, store: true },
   };
   const library = korean
     ? [{ id: 'LM', title: '좋아요 표시한 음악', subtitle: '', thumbnail: null }, { id: 'PL1', title: '코딩할 때 듣는 로파이', subtitle: '곡 42개', thumbnail: null }]
@@ -134,7 +134,7 @@ function terminalScreen(language) {
     session: { link: 'connected', pairingCode: null, player, error: null, bridgeVersion: null },
     positionSec: 84,
     playlists: app.entriesFor(library, new Set(['PL1']), new Map([['PL1', { status: 'ready', tracks, hasMore: false }]]), t),
-    playlistsLoading: false, focus: 'queue', cursor: { queue: 0, playlists: 0, results: 0 },
+    playlistsLoading: false, focus: 'queue', cursor: { queue: 0, playlists: 0, results: 0, lyrics: 0, page: 0 },
     typing: null, results: null, filters: [], filterParams: null, searching: false, notice: null, help: false, port: 47821, art: true,
   };
   const cols = 92;
@@ -161,10 +161,12 @@ try {
     await shoot(chrome, profile, `${sidebar}&state=playing&open=PL1&lyrics=open&lyricsHeight=132`, join(docs, `sidebar${suffix}.png`), 600, 1860);
     await shoot(chrome, profile, `${sidebar}&state=search&q=lofi&filter=0`, join(docs, `search${suffix}.png`), 600, 1060);
     await shoot(chrome, profile, `${sidebar}&state=pairing`, join(docs, `pairing${suffix}.png`), 600, 500);
+    // Browse: an album's page, reached from Home.
+    await shoot(chrome, profile, `${sidebar}&state=playing&page=album:night`, join(docs, `browse${suffix}.png`), 600, 1420);
     const terminal = terminalScreen(language);
     writeFileSync(join(scratch, `terminal-${language}.html`), terminal.html);
     await shoot(chrome, profile, `${base}/tools/.shots/terminal-${language}.html`, join(docs, `terminal${suffix}.png`), terminal.width, terminal.height);
-    console.log(`${language}: sidebar, search, pairing, terminal`);
+    console.log(`${language}: sidebar, search, pairing, browse, terminal`);
   }
 } finally {
   server.close();

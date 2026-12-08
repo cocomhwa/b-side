@@ -47,6 +47,7 @@ const LEGACY_TOKEN = 'ab'.repeat(32);
 const registered = new Map();
 const statusItems = [];
 const infoMessages = [];
+const errorMessages = [];
 const executed = [];
 let clipboard = '';
 let answerPairing = 'Allow';
@@ -98,6 +99,10 @@ const vscode = {
     showWarningMessage: async (message, options, ...buttons) => {
       warnings.push({ message, buttons });
       return answerWarning;
+    },
+    showErrorMessage: async (message) => {
+      errorMessages.push({ message });
+      return undefined;
     },
     showQuickPick: async (items, options) => {
       quickPicks.push({ items: JSON.parse(JSON.stringify(items)), options });
@@ -213,6 +218,8 @@ async function step(name, fn) {
 const extension = require('../dist/extension.js');
 let bridge;
 const webviewPosts = [];
+/** The sidebar as the editor last handed it to the extension; a test sets `visible` to false to stand for a closed sidebar. */
+let sidebar = null;
 let toExtension = null;
 
 await step('activates and registers every command the manifest declares', async () => {
@@ -238,7 +245,7 @@ await step('the sidebar page allows only its own script and artwork hosts', asyn
     onDidReceiveMessage: (fn) => (toExtension = fn),
     postMessage: async (message) => webviewPosts.push(JSON.parse(JSON.stringify(message))),
   };
-  provider.resolveWebviewView({ webview, visible: true, onDidDispose: () => undefined });
+  provider.resolveWebviewView((sidebar = { webview, visible: true, onDidDispose: () => undefined }));
   const csp = webview.html.match(/Content-Security-Policy" content="([^"]+)"/)[1];
   assert.match(csp, /default-src 'none'/);
   assert.match(csp, /script-src 'nonce-[A-Za-z0-9+/=]+'$|script-src 'nonce-[A-Za-z0-9+/=]+';/);
@@ -319,15 +326,21 @@ await step('errors reach the user as sentences in their language, not codes', as
     const message = JSON.parse(raw.toString());
     if (message.type === 'cmd') bridge.ws.send(JSON.stringify({ type: 'result', id: message.id, ok: false, error: 'player_not_ready' }));
   });
+  // With the sidebar on screen, it is said there, where the person is looking.
+  const posted = webviewPosts.length;
   registered.get('bside.toggleLike')();
-  const english = await waitFor(() => infoMessages.slice(before).find((m) => m.status), 'status message');
-  assert.equal(english.status, 'B-Side: The player is not ready yet.');
+  const english = await waitFor(() => webviewPosts.slice(posted).find((m) => m.type === 'toast'), 'a notice in the sidebar');
+  assert.deepEqual(english, { type: 'toast', text: 'The player is not ready yet.', tone: 'error' });
+  assert.equal(infoMessages.slice(before).filter((m) => m.status).length, 0, 'not in the status bar as well');
 
+  // With the sidebar closed, in the status bar.
   language = 'ko';
+  sidebar.visible = false;
   const mark = infoMessages.length;
   registered.get('bside.toggleLike')();
   const korean = await waitFor(() => infoMessages.slice(mark).find((m) => m.status), 'status message');
   assert.equal(korean.status, 'B-Side: 플레이어가 아직 준비되지 않았습니다.');
+  sidebar.visible = true;
 
   toExtension({ type: 'search', query: 'x', requestId: 3 });
   const reply = await waitFor(() => webviewPosts.find((m) => m.type === 'searchResults' && m.requestId === 3), 'search error');
@@ -345,7 +358,7 @@ await step('errors reach the user as sentences in their language, not codes', as
 await step('the sidebar page is created in the display language', async () => {
   const make = () => {
     const webview = { options: null, html: '', cspSource: 'x:', asWebviewUri: (uri) => `x:${uri.path}`, onDidReceiveMessage: () => undefined, postMessage: async (message) => webviewPosts.push(JSON.parse(JSON.stringify(message))) };
-    provider.resolveWebviewView({ webview, visible: true, onDidDispose: () => undefined });
+    provider.resolveWebviewView((sidebar = { webview, visible: true, onDidDispose: () => undefined }));
     return webview.html;
   };
   language = 'ko-KR';
@@ -360,7 +373,7 @@ await step('the sidebar page is created in the display language', async () => {
 await step('the language can be chosen, and the change applies at once', async () => {
   // A stand-in sidebar we can watch being rebuilt.
   const webview = { options: null, html: '', cspSource: 'x:', asWebviewUri: (uri) => `x:${uri.path}`, onDidReceiveMessage: () => undefined, postMessage: async (message) => webviewPosts.push(JSON.parse(JSON.stringify(message))) };
-  provider.resolveWebviewView({ webview, visible: true, onDidDispose: () => undefined });
+  provider.resolveWebviewView((sidebar = { webview, visible: true, onDidDispose: () => undefined }));
   assert.match(webview.html, /<html lang="en">/);
   const previous = statusItems.find((i) => i.command === 'bside.previous');
   assert.equal(previous.tooltip, 'Previous song');
@@ -420,6 +433,27 @@ await step('the sidebar can search with a filter and open a playlist; answers ar
     if (message.name === 'getPlaylistTracks') {
       data = { tracks: [{ videoId: 'trk_1', title: 'First', artist: 'Band', duration: '3:01' }, { videoId: '<script>', title: 'Dropped' }], hasMore: true };
     }
+    if (message.name === 'getPage') {
+      data = {
+        title: 'Night Shift\u001b[2J', subtitle: 'Album • 2025', thumbnail: 'https://lh3.googleusercontent.com/cover', playlistId: 'OLAK5uy_night', round: 'yes',
+        shelves: [
+          { title: 'Songs\u0007', items: [
+            { kind: 'song', videoId: 'trk_000001', title: 'Midnight Commit', subtitle: 'The Blue Cats', trailing: '3:41', inList: true, number: 1, thumbnail: 'javascript:alert(1)' },
+            { kind: 'song', videoId: 'bad id', title: 'Dropped' },
+            { kind: 'album', pageId: 'MPREb_dayjob12', playlistId: 'OLAK5uy_dayjob', title: 'Day Job', subtitle: 'Album' },
+            { kind: 'album', pageId: 'https://evil.example/', title: 'Dropped too' },
+            { kind: 'artist', pageId: 'UCabcdefghijklmnopqrstuv', title: 'Segfault' },
+            { kind: 'artist', pageId: 'MPREb_dayjob12', title: 'An album is not an artist' },
+            { kind: 'playlist', playlistId: 'RDCLAK5uy_mix', title: 'Focus Mix' },
+            { kind: 'settings', title: 'Unknown kind' },
+          ] },
+          { title: 'Empty', items: [{ kind: 'song' }] },
+        ],
+      };
+    }
+    if (message.name === 'getAddTargets') data = [{ id: 'PLmine-1', title: 'Lo-fi for Coding', subtitle: '42 songs' }, { id: 'bad id', title: 'Dropped' }, { id: 'PLmine-2', title: '집중 모드\u202e', subtitle: '18 songs' }];
+    if (message.name === 'addToPlaylist') data = message.args.playlistId === 'PLmine-2' ? { added: false, duplicate: true } : { added: true, duplicate: false };
+    if (message.name === 'getSongLinks') data = message.args.videoId === 'no_album_1' ? { albumId: null, artistId: 'UCabcdefghijklmnopqrstuv' } : { albumId: 'MPREb_night12345', artistId: 'javascript:alert(1)' };
     if (message.name === 'getLyrics') {
       data =
         message.args.videoId === 'no_words'
@@ -428,6 +462,78 @@ await step('the sidebar can search with a filter and open a playlist; answers ar
     }
     bridge.ws.send(JSON.stringify({ type: 'result', id: message.id, ok: true, data }));
   });
+
+  // A page from Browse: only the fixed pages, albums and artists are asked for, and the answer is rebuilt.
+  toExtension({ type: 'page', pageId: 'MPREb_night12345', requestId: 41 });
+  const page = (await waitFor(() => webviewPosts.find((m) => m.type === 'page' && m.requestId === 41), 'a page')).page;
+  assert.deepEqual(bridge.messages.filter((m) => m.name === 'getPage').at(-1).args, { pageId: 'MPREb_night12345' });
+  assert.deepEqual([page.id, page.title, page.subtitle, page.thumbnail, page.playlistId, page.round], ['MPREb_night12345', 'Night Shift [2J', 'Album • 2025', 'https://lh3.googleusercontent.com/cover', 'OLAK5uy_night', false]);
+  assert.equal(page.shelves.length, 1, 'a shelf with nothing usable in it is left out');
+  assert.equal(page.shelves[0].title, 'Songs ');
+  assert.deepEqual(page.shelves[0].items.map((item) => [item.kind, item.videoId || item.pageId || item.playlistId, item.thumbnail]), [
+    ['song', 'trk_000001', null],
+    ['album', 'MPREb_dayjob12', null],
+    ['artist', 'UCabcdefghijklmnopqrstuv', null],
+    ['playlist', 'RDCLAK5uy_mix', null],
+  ]);
+  assert.deepEqual([page.shelves[0].items[0].number, page.shelves[0].items[0].inList, page.shelves[0].items[0].trailing, page.shelves[0].items[1].playlistId], [1, true, '3:41', 'OLAK5uy_dayjob']);
+  for (const [requestId, pageId] of [[42, 'FEmusic_settings'], [43, 'VLPLabc'], [44, '../home']]) {
+    toExtension({ type: 'page', pageId, requestId });
+    assert.ok((await waitFor(() => webviewPosts.find((m) => m.type === 'page' && m.requestId === requestId), 'a refused page')).error);
+  }
+  toExtension({ type: 'page', pageId: 'history', requestId: 45 });
+  await waitFor(() => webviewPosts.find((m) => m.type === 'page' && m.requestId === 45), 'the history page');
+  assert.deepEqual(bridge.messages.filter((m) => m.name === 'getPage').map((m) => m.args.pageId), ['MPREb_night12345', 'history'], 'only our own pages are asked for');
+
+  // The queue buttons are ordinary player commands.
+  toExtension({ type: 'cmd', name: 'queueClear', args: null });
+  toExtension({ type: 'cmd', name: 'setAutoplay', args: { enabled: false } });
+  await waitFor(() => bridge.messages.find((m) => m.name === 'setAutoplay'), 'autoplay switched');
+  assert.ok(bridge.messages.find((m) => m.name === 'queueClear'));
+
+  // Adding to a playlist: the playlists YouTube Music offers are shown in the editor's chooser; the choice is sent.
+  quickPickAnswer = (items) => items.find((item) => item.id === 'PLmine-1');
+  toExtension({ type: 'addToPlaylist', videoId: 'song_words1', title: 'Midnight Commit\u001b[2J' });
+  await waitFor(() => bridge.messages.find((m) => m.name === 'addToPlaylist'), 'the song added');
+  assert.deepEqual(bridge.messages.find((m) => m.name === 'getAddTargets').args, { videoId: 'song_words1' });
+  assert.deepEqual(quickPicks.at(-1).items, [{ label: 'Lo-fi for Coding', description: '42 songs', id: 'PLmine-1' }, { label: '집중 모드 ', description: '18 songs', id: 'PLmine-2' }]);
+  assert.equal(quickPicks.at(-1).options.placeHolder, 'Add "Midnight Commit [2J" to which playlist?');
+  assert.deepEqual(bridge.messages.find((m) => m.name === 'addToPlaylist').args, { videoId: 'song_words1', playlistId: 'PLmine-1' });
+  // The result is said in the sidebar, where the song was added from.
+  await waitFor(() => webviewPosts.find((m) => m.type === 'toast' && m.text === 'Added to Lo-fi for Coding'), 'the confirmation');
+  assert.deepEqual(webviewPosts.filter((m) => m.type === 'toast').at(-1), { type: 'toast', text: 'Added to Lo-fi for Coding', tone: 'ok' });
+  assert.ok(!infoMessages.some((m) => typeof m.message === 'string' && m.message.includes('Added to')), 'no notification of the editor');
+  // From the right-click menu, to a playlist that already has the song.
+  quickPickAnswer = (items) => items.find((item) => item.id === 'PLmine-2');
+  await registered.get('bside.ctx.addToPlaylist')({ webviewSection: 'queueItem', videoId: 'song_words1', title: 'Midnight Commit' });
+  await waitFor(() => webviewPosts.find((m) => m.type === 'toast' && m.text.startsWith('Already in 집중 모드')), 'the duplicate notice');
+  assert.equal(webviewPosts.filter((m) => m.type === 'toast').at(-1).tone, 'warn');
+  assert.ok(!warnings.some((m) => m.message.includes('Already in')), 'no notification of the editor');
+  // With the sidebar closed it is said in the status bar instead.
+  sidebar.visible = false;
+  const toasts = webviewPosts.filter((m) => m.type === 'toast').length;
+  await registered.get('bside.ctx.addToPlaylist')({ webviewSection: 'queueItem', videoId: 'song_words1', title: 'Midnight Commit' });
+  await waitFor(() => infoMessages.find((m) => typeof m.status === 'string' && m.status.startsWith('B-Side: Already in 집중 모드')), 'the notice with the sidebar closed');
+  assert.equal(webviewPosts.filter((m) => m.type === 'toast').length, toasts);
+  sidebar.visible = true;
+  // Closing the chooser adds nothing; neither does a malformed song id.
+  quickPickAnswer = () => undefined;
+  const addsBefore = bridge.messages.filter((m) => m.name === 'addToPlaylist').length;
+  await registered.get('bside.ctx.addToPlaylist')({ webviewSection: 'queueItem', videoId: 'song_words1' });
+  await registered.get('bside.ctx.addToPlaylist')({ webviewSection: 'queueItem', videoId: 'bad id&x' });
+  toExtension({ type: 'addToPlaylist', videoId: '../x' });
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.equal(bridge.messages.filter((m) => m.name === 'addToPlaylist').length, addsBefore);
+
+  // Go to album / artist: the page opens in the sidebar; an id that is not a page is never opened.
+  await registered.get('bside.ctx.goToAlbum')({ webviewSection: 'queueItem', videoId: 'song_words1' });
+  assert.deepEqual(webviewPosts.filter((m) => m.type === 'openPage').at(-1), { type: 'openPage', pageId: 'MPREb_night12345' });
+  const opened = webviewPosts.filter((m) => m.type === 'openPage').length;
+  await registered.get('bside.ctx.goToArtist')({ webviewSection: 'queueItem', videoId: 'song_words1' });
+  await registered.get('bside.ctx.goToAlbum')({ webviewSection: 'queueItem', videoId: 'no_album_1' });
+  assert.equal(webviewPosts.filter((m) => m.type === 'openPage').length, opened, 'no page to go to');
+  await registered.get('bside.ctx.goToArtist')({ webviewSection: 'queueItem', videoId: 'no_album_1' });
+  assert.deepEqual(webviewPosts.filter((m) => m.type === 'openPage').at(-1), { type: 'openPage', pageId: 'UCabcdefghijklmnopqrstuv' });
 
   // Lyrics: cleaned line by line (only the line breaks survive), kept for the copy button, asked for once per song.
   toExtension({ type: 'lyrics', videoId: 'song_words1', requestId: 31 });

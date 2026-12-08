@@ -69,6 +69,12 @@ export function errorText(code: string, t: Translate): string {
       return t('No song was given.');
     case 'nothing_to_play':
       return t('Nothing to play.');
+    case 'unknown_page':
+      return t('That page cannot be opened.');
+    case 'playlist_not_offered':
+      return t('YouTube Music does not offer that playlist for this song.');
+    case 'playlist_add_failed':
+      return t('Could not add the song to the playlist.');
     case 'unknown_command':
       return t('The Chrome extension does not know this command. Update it to the same version as B-Side.');
     default:

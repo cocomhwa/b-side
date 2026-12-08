@@ -203,7 +203,9 @@
   function queueFromStore(state) {
     const out = [];
     const items = safe(() => state.queue.items, []) || [];
-    const automix = safe(() => state.queue.automixItems, []) || [];
+    // YouTube Music keeps its suggestions ready even while autoplay is off, and only hides them; they will
+    // not be played. So they are left out here too, and come back when autoplay is switched on again.
+    const automix = safe(() => state.queue.autoplay) === false ? [] : safe(() => state.queue.automixItems, []) || [];
     const add = (list, offset, isAutomix) => {
       for (let i = 0; i < list.length && out.length < MAX_QUEUE; i++) {
         const r = unwrapQueueItem(list[i]);
@@ -316,6 +318,8 @@
       volume: Math.round(typeof storeVolume === 'number' ? storeVolume : safe(() => api.getVolume(), 0) || 0),
       muted: typeof storeMuted === 'boolean' ? storeMuted : !!safe(() => api.isMuted(), false),
       repeat: (state && safe(() => state.queue.repeatMode)) || 'NONE',
+      // Whether similar songs follow the queue. Unknown (null) without the page's state.
+      autoplay: state && typeof safe(() => state.queue.autoplay) === 'boolean' ? state.queue.autoplay : null,
       queue: state ? queueFromStore(state) : queueFromDom(),
       playlistId: safe(() => api.getPlaylistId()) || null,
       source: { hook: !!(hooked.controller && hooked.stateStore), store: !!store },
@@ -721,7 +725,178 @@
     return { videoId, lyrics: lyrics.slice(0, 20000), source: text(shelf.footer).slice(0, 200) };
   }
 
+  // ----------------------------------------------------- saving to a playlist
+
+  /** The entries of YouTube Music's own "Save to playlist" menu for a song: the playlists it can be added to. */
+  async function addMenu(videoId) {
+    const data = await innertube('playlist/get_add_to_playlist', { videoIds: [videoId] });
+    return deepFind(data, 'playlistAddToOptionRenderer', 300).filter((option) => option && typeof option.playlistId === 'string');
+  }
+
+  async function getAddTargets(videoId) {
+    return (await addMenu(videoId)).map((option) => ({
+      id: option.playlistId,
+      title: text(option.title),
+      subtitle: text(option.shortBylineText),
+      thumbnail: pickThumb(safe(() => option.thumbnailRenderer.musicThumbnailRenderer.thumbnail.thumbnails), 96),
+    }));
+  }
+
+  /**
+   * Adds a song to a playlist, by sending what a click on that playlist in the
+   * "Save to playlist" menu sends. Only a playlist the menu offers for this
+   * song is accepted, and only "add this song" is ever sent: nothing is
+   * removed, created or deleted here.
+   */
+  async function addToPlaylist(videoId, playlistId) {
+    const option = (await addMenu(videoId)).find((candidate) => candidate.playlistId === playlistId);
+    const edit = safe(() => option.addToPlaylistServiceEndpoint.playlistEditEndpoint);
+    const actions = edit && Array.isArray(edit.actions) ? edit.actions : [];
+    if (!edit || edit.playlistId !== playlistId || actions.length !== 1 || actions[0].action !== 'ACTION_ADD_VIDEO' || actions[0].addedVideoId !== videoId) {
+      throw new Error('playlist_not_offered');
+    }
+    // With the duplicate check, YouTube Music does not add a song twice; it answers with a question instead.
+    const answer = await innertube('browse/edit_playlist', {
+      playlistId,
+      actions: [{ action: 'ACTION_ADD_VIDEO', addedVideoId: videoId, dedupeOption: 'DEDUPE_OPTION_CHECK' }],
+    });
+    if (answer && answer.status === 'STATUS_SUCCEEDED') return { added: true, duplicate: false };
+    // Not added. When the song is already in the playlist, YouTube Music answers with a question that offers to add
+    // it anyway, which is the same request without the duplicate check. That offer (or the question itself) is
+    // what tells "already there" from a failure.
+    const raw = JSON.stringify(answer || {});
+    if (/DEDUPE_OPTION_(?!CHECK)/.test(raw) || raw.includes('confirmDialogRenderer')) return { added: false, duplicate: true };
+    // Something else. The names of what the answer was made of (never its contents) go back, so that the
+    // case can be recognised: B-Side shows them in its log.
+    const keys = [...new Set(raw.match(/"[A-Za-z]{3,40}":/g) || [])].slice(0, 60).map((key) => key.slice(1, -2));
+    return { added: false, duplicate: false, keys };
+  }
+
+  // ----------------------------------------------------------------- pages
+  //
+  // Home, Charts, New albums, Recently played, an album, an artist: each is a
+  // page of "shelves" (a title and things under it). A thing is a song, a
+  // playlist, an album or an artist.
+
+  const FIXED_PAGES = { home: 'FEmusic_home', charts: 'FEmusic_charts', new: 'FEmusic_new_releases_albums', history: 'FEmusic_history' };
+  const PAGE_ID = /^(MPREb_[A-Za-z0-9_-]{6,40}|UC[A-Za-z0-9_-]{20,30})$/;
+
+  function pageTypeOf(endpoint) {
+    return safe(() => endpoint.browseEndpoint.browseEndpointContextSupportedConfigs.browseEndpointContextMusicConfig.pageType) || '';
+  }
+
+  /** What a card (`card` true) or a list row is, and where it leads. Null for things B-Side has no use for. */
+  function pageItemFrom(r, card) {
+    const columns = card ? [] : listItemColumns(r);
+    const base = {
+      title: card ? text(r.title) : columns[0] || '',
+      subtitle: card ? text(r.subtitle) : columns.slice(1).filter(Boolean).join(' • '),
+      thumbnail: card ? pickThumb(safe(() => r.thumbnailRenderer.musicThumbnailRenderer.thumbnail.thumbnails), 96) : listItemThumb(r),
+    };
+    const overlay = card ? r.thumbnailOverlay : r.overlay;
+    const play = safe(() => overlay.musicItemThumbnailOverlayRenderer.content.musicPlayButtonRenderer.playNavigationEndpoint);
+    const videoId = card ? safe(() => r.navigationEndpoint.watchEndpoint.videoId) : listItemVideoId(r);
+    if (videoId) {
+      const trailing = card ? '' : text(safe(() => r.fixedColumns[0].musicResponsiveListItemFixedColumnRenderer.text));
+      return { kind: 'song', videoId, trailing, ...base };
+    }
+    const browseId = safe(() => r.navigationEndpoint.browseEndpoint.browseId);
+    if (typeof browseId !== 'string') return null;
+    const type = pageTypeOf(r.navigationEndpoint);
+    const listId = safe(() => play.watchPlaylistEndpoint.playlistId) || safe(() => play.watchEndpoint.playlistId) || null;
+    if (type === 'MUSIC_PAGE_TYPE_ALBUM') return { kind: 'album', pageId: browseId, playlistId: listId, ...base };
+    if (type === 'MUSIC_PAGE_TYPE_ARTIST') return { kind: 'artist', pageId: browseId, ...base };
+    if (type === 'MUSIC_PAGE_TYPE_PLAYLIST' && browseId.startsWith('VL')) return { kind: 'playlist', playlistId: browseId.slice(2), ...base };
+    return null;
+  }
+
+  /** The shelves of a page, in the order they appear on it. */
+  function shelvesOf(data) {
+    const shelves = [];
+    const titleOf = {
+      musicCarouselShelfRenderer: (value) => text(safe(() => value.header.musicCarouselShelfBasicHeaderRenderer.title)),
+      musicShelfRenderer: (value) => text(value.title),
+      musicPlaylistShelfRenderer: () => '',
+      gridRenderer: (value) => text(safe(() => value.header.gridHeaderRenderer.title)),
+    };
+    let visited = 0;
+    const visit = (node) => {
+      if (!node || typeof node !== 'object' || shelves.length >= 30 || ++visited > 200000) return;
+      if (Array.isArray(node)) {
+        for (const child of node) visit(child);
+        return;
+      }
+      for (const key of Object.keys(node)) {
+        const value = node[key];
+        if (!titleOf[key] || !value || typeof value !== 'object') {
+          visit(value);
+          continue;
+        }
+        const items = [];
+        for (const entry of value.contents || value.items || []) {
+          const item = entry.musicTwoRowItemRenderer ? pageItemFrom(entry.musicTwoRowItemRenderer, true) : entry.musicResponsiveListItemRenderer ? pageItemFrom(entry.musicResponsiveListItemRenderer, false) : null;
+          if (item) items.push(item);
+          if (items.length >= 100) break;
+        }
+        if (items.length > 0) shelves.push({ title: titleOf[key](value), list: key === 'musicShelfRenderer' || key === 'musicPlaylistShelfRenderer', items });
+      }
+    };
+    visit(data);
+    return shelves;
+  }
+
+  async function getPage(pageId) {
+    const data = await innertube('browse', { browseId: FIXED_PAGES[pageId] || pageId });
+    const page = { id: pageId, title: '', subtitle: '', thumbnail: null, playlistId: null, round: false, shelves: shelvesOf(data) };
+    const album = deepFind(data, 'musicResponsiveHeaderRenderer', 1)[0];
+    const artist = deepFind(data, 'musicImmersiveHeaderRenderer', 1)[0] || deepFind(data, 'musicVisualHeaderRenderer', 1)[0];
+    if (album) {
+      page.title = text(album.title);
+      page.subtitle = [text(album.straplineTextOne), text(album.subtitle), text(album.secondSubtitle)].filter(Boolean).join(' • ');
+      page.thumbnail = pickThumb(safe(() => album.thumbnail.musicThumbnailRenderer.thumbnail.thumbnails), 226);
+      const play = deepFind(album.buttons, 'musicPlayButtonRenderer', 1)[0];
+      page.playlistId = safe(() => play.playNavigationEndpoint.watchEndpoint.playlistId) || safe(() => play.playNavigationEndpoint.watchPlaylistEndpoint.playlistId) || null;
+      // The album's own songs are numbered, and played inside the album so that the rest of it follows.
+      const tracks = page.shelves.find((shelf) => shelf.list);
+      if (tracks && page.playlistId) {
+        let number = 0;
+        for (const item of tracks.items) {
+          if (item.kind !== 'song') continue;
+          item.inList = true;
+          item.number = ++number;
+        }
+      }
+    } else if (artist) {
+      page.title = text(artist.title);
+      page.subtitle = text(artist.monthlyListenerCount);
+      page.thumbnail = pickThumb(safe(() => artist.thumbnail.musicThumbnailRenderer.thumbnail.thumbnails), 226);
+      page.round = true;
+    }
+    for (const shelf of page.shelves) delete shelf.list;
+    return page;
+  }
+
+  /** The album and the artist of a song, as its own menu in YouTube Music names them. */
+  async function getSongLinks(videoId) {
+    const data = await innertube('next', { videoId, isAudioOnly: true });
+    const links = { videoId, albumId: null, artistId: null };
+    const panel = deepFind(data, 'playlistPanelVideoRenderer', 1)[0];
+    for (const item of safe(() => panel.menu.menuRenderer.items, []) || []) {
+      const endpoint = safe(() => item.menuNavigationItemRenderer.navigationEndpoint);
+      const browseId = safe(() => endpoint.browseEndpoint.browseId);
+      if (typeof browseId !== 'string' || !PAGE_ID.test(browseId)) continue;
+      const type = pageTypeOf(endpoint);
+      if (type === 'MUSIC_PAGE_TYPE_ALBUM' && !links.albumId) links.albumId = browseId;
+      if (type === 'MUSIC_PAGE_TYPE_ARTIST' && !links.artistId) links.artistId = browseId;
+    }
+    return links;
+  }
+
   // ------------------------------------------------------ command table
+
+  function isVideoId(value) {
+    return typeof value === 'string' && /^[A-Za-z0-9_-]{6,64}$/.test(value);
+  }
 
   async function run(name, args) {
     const a = args || {};
@@ -819,6 +994,22 @@
         store.dispatch({ type: 'REMOVE_ITEM', payload: index });
         return null;
       }
+      case 'queueClear': {
+        // Takes out every song waiting after the current one. What autoplay suggests is not part of the queue and stays.
+        if (!store) throw new Error('queue_edit_unavailable');
+        const items = safe(() => store.getState().queue.items, []) || [];
+        const selected = items.findIndex((item) => safe(() => unwrapQueueItem(item).selected));
+        // From the end, so that the positions still to go do not shift.
+        for (let index = items.length - 1; index > selected; index--) store.dispatch({ type: 'REMOVE_ITEM', payload: index });
+        return null;
+      }
+      case 'setAutoplay': {
+        if (!store) throw new Error('queue_edit_unavailable');
+        // The same two steps as the switch in YouTube Music's own queue.
+        store.dispatch({ type: 'SET_AUTOPLAY_ENABLED', payload: a.enabled === true });
+        store.dispatch({ type: 'HAS_USER_CHANGED_DEFAULT_AUTOPLAY_MODE', payload: true });
+        return null;
+      }
       case 'queueAdd': {
         if (typeof a.videoId !== 'string' || !a.videoId) throw new Error('missing_song');
         await queueAdd(store, { videoId: a.videoId }, a.where === 'next' ? 'next' : 'end');
@@ -843,8 +1034,21 @@
       case 'getPlaylistTracks':
         if (typeof a.playlistId !== 'string' || !/^[A-Za-z0-9_-]{2,128}$/.test(a.playlistId)) throw new Error('nothing_to_play');
         return getPlaylistTracks(a.playlistId);
+      case 'getAddTargets':
+        if (!isVideoId(a.videoId)) throw new Error('missing_song');
+        return getAddTargets(a.videoId);
+      case 'addToPlaylist':
+        if (!isVideoId(a.videoId)) throw new Error('missing_song');
+        if (typeof a.playlistId !== 'string' || !/^[A-Za-z0-9_-]{2,128}$/.test(a.playlistId)) throw new Error('playlist_not_offered');
+        return addToPlaylist(a.videoId, a.playlistId);
+      case 'getPage':
+        if (typeof a.pageId !== 'string' || !(Object.prototype.hasOwnProperty.call(FIXED_PAGES, a.pageId) || PAGE_ID.test(a.pageId))) throw new Error('unknown_page');
+        return getPage(a.pageId);
+      case 'getSongLinks':
+        if (!isVideoId(a.videoId)) throw new Error('missing_song');
+        return getSongLinks(a.videoId);
       case 'getLyrics':
-        if (typeof a.videoId !== 'string' || !/^[A-Za-z0-9_-]{6,64}$/.test(a.videoId)) throw new Error('missing_song');
+        if (!isVideoId(a.videoId)) throw new Error('missing_song');
         return getLyrics(a.videoId);
       default:
         throw new Error('unknown_command');

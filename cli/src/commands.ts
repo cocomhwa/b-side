@@ -5,7 +5,7 @@
 // a song title cannot send escape sequences to the terminal.
 
 import { errorText, Translate } from '../../core/i18n';
-import { findMusic, playlistTracks, songLyrics } from '../../core/library';
+import { addTargets, addToPlaylist, findMusic, playlistTracks, songLyrics } from '../../core/library';
 import { Link, safeId } from '../../core/link';
 import { toPlaylists } from '../../core/parse';
 import { PlayerState, Playlist, QueueItem } from '../../core/protocol';
@@ -244,6 +244,71 @@ const handlers: Record<string, Handler> = {
     printList(context, songs.tracks.map((song) => [song.title, song.artist, song.duration]));
     if (songs.hasMore) context.out(context.paint.dim(context.t('Only the first {0} songs are shown. The rest are in YouTube Music.', songs.tracks.length)));
     context.out(context.paint.dim(context.t('Play all of it: bside playlist {0} play   One song: bside playlist {0} <number>', args[0])));
+  },
+
+  /**
+   * `bside save` lists the playlists the playing song can be added to;
+   * `bside save 2` adds it to the second of them.
+   */
+  save: async (context, args) => {
+    const player = await waitForPlayer(context.link, context);
+    const track = player.track;
+    if (!track) throw new CliError(context.t('Nothing is playing'));
+    let targets;
+    try {
+      targets = await addTargets(context.link, track.videoId);
+    } catch (error) {
+      throw new CliError(errorText((error as Error).message, context.t));
+    }
+    if (args[0] === undefined) {
+      if (context.json) {
+        context.out(JSON.stringify(targets.map(({ thumbnail, ...rest }) => rest), null, 2));
+        return;
+      }
+      if (targets.length === 0) {
+        context.out(context.paint.dim(context.t('There is no playlist to add to yet. Create one in YouTube Music first.')));
+        return;
+      }
+      printList(context, targets.map((target) => [target.title, target.subtitle]));
+      context.out(context.paint.dim(context.t('Add "{0}" to one of them with: bside save <number>', track.title)));
+      return;
+    }
+    const target = pick(targets, args[0], context, context.t('There is no playlist to add to yet. Create one in YouTube Music first.'));
+    let result;
+    try {
+      result = await addToPlaylist(context.link, track.videoId, target.id);
+    } catch (error) {
+      throw new CliError(errorText((error as Error).message, context.t));
+    }
+    const { keys, ...outcome } = result;
+    // With --json, an answer B-Side does not know is described by the names of its parts, to help recognise it.
+    if (context.json) context.out(JSON.stringify({ videoId: track.videoId, playlistId: target.id, ...outcome, ...(keys.length ? { answer: keys } : {}) }));
+    else if (result.added) context.out(context.t('Added "{0}" to {1}', track.title, target.title));
+    else if (result.duplicate) context.out(context.t('"{0}" is already in {1}; nothing was added', track.title, target.title));
+    else throw new CliError(errorText('playlist_add_failed', context.t));
+  },
+
+  /** `bside clear` takes every waiting song out of the queue; the playing one stays. */
+  clear: async (context) => {
+    const before = await waitForPlayer(context.link, context);
+    const waiting = (player: PlayerState) => upcoming(player).filter((item) => !item.automix).length;
+    await send(context.link, context.t, 'queueClear');
+    const after = (await settle(context.link, (now) => waiting(now) === 0)) ?? before;
+    context.out(context.json ? JSON.stringify({ queueLength: waiting(after) }) : context.t('The queue is empty.'));
+  },
+
+  /** `bside autoplay` says whether autoplay is on; `bside autoplay on|off` sets it. */
+  autoplay: async (context, args) => {
+    const before = await waitForPlayer(context.link, context);
+    if (args[0] !== undefined && args[0] !== 'on' && args[0] !== 'off') throw new CliError(context.t('Say "on" or "off".'), 2);
+    if (typeof before.autoplay !== 'boolean') throw new CliError(context.t('YouTube Music does not say whether autoplay is on. Reload its window and try again.'));
+    let state = before.autoplay;
+    if (args[0] !== undefined && (args[0] === 'on') !== state) {
+      const wanted = args[0] === 'on';
+      await send(context.link, context.t, 'setAutoplay', { enabled: wanted });
+      state = ((await settle(context.link, (now) => now.autoplay === wanted)) ?? before).autoplay === wanted ? wanted : state;
+    }
+    context.out(context.json ? JSON.stringify({ autoplay: state }) : state ? context.t('Autoplay is on') : context.t('Autoplay is off'));
   },
 
   /** `bside lyrics` prints the words of the song that is playing. */

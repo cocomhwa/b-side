@@ -643,6 +643,7 @@ export function normalizePlayer(input: unknown): PlayerState | null {
     repeat: (['ALL', 'ONE'].includes(repeat) ? repeat : 'NONE') as RepeatMode,
     queue: normalizeQueue(p.queue),
     playlistId: safeId(p.playlistId, 128) || null,
+    autoplay: typeof p.autoplay === 'boolean' ? p.autoplay : null,
     source: { hook: !!source.hook, store: !!source.store },
   };
 }

@@ -73,6 +73,87 @@
         margin: 0 auto !important;
         background: var(--vscode-sideBar-background);
       }
+      /* Stand-ins for what the editor itself draws: the right-click menu, the chooser, the status bar. */
+      .fake-menu {
+        position: fixed;
+        z-index: 50;
+        min-width: 170px;
+        padding: 4px 0;
+        border: 1px solid #454545;
+        border-radius: 6px;
+        background: #252526;
+        color: #cccccc;
+        font: 13px/1.4 system-ui, sans-serif;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+      }
+      .fake-menu button,
+      .fake-pick button {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        width: 100%;
+        padding: 4px 14px;
+        border: 0;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        text-align: left;
+        cursor: pointer;
+      }
+      .fake-menu button:hover,
+      .fake-pick button:hover,
+      .fake-pick button.on {
+        background: #04395e;
+        color: #ffffff;
+      }
+      .fake-menu hr {
+        margin: 4px 0;
+        border: 0;
+        border-top: 1px solid #454545;
+      }
+      .fake-pick {
+        position: fixed;
+        z-index: 60;
+        top: 8px;
+        left: 50%;
+        width: 288px;
+        transform: translateX(-50%);
+        border: 1px solid #454545;
+        border-radius: 6px;
+        background: #252526;
+        color: #cccccc;
+        font: 13px/1.4 system-ui, sans-serif;
+        box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+        overflow: hidden;
+      }
+      .fake-pick .ask {
+        margin: 8px;
+        padding: 4px 8px;
+        border: 1px solid #0078d4;
+        border-radius: 3px;
+        background: #313131;
+        color: #989898;
+      }
+      .fake-pick small {
+        color: #9d9d9d;
+      }
+      .fake-pick button.on small,
+      .fake-pick button:hover small {
+        color: #c8dcec;
+      }
+      /* In the editor the page is as wide as the sidebar; here it is the whole window, so the notice is kept over the sidebar. */
+      .toast {
+        left: calc(50% - 142px) !important;
+        right: calc(50% - 142px) !important;
+      }
+      .fake-note {
+        position: fixed;
+        left: 10px;
+        top: 10px;
+        max-width: calc(50vw - 180px);
+        color: #8a8a8a;
+        font: 12px/1.5 system-ui, sans-serif;
+      }
     </style>
     <link rel="stylesheet" href="../media/main.css" />
   </head>
@@ -141,6 +222,7 @@
         repeat: 'ALL',
         queue,
         playlistId: 'PL1',
+        autoplay: true,
         source: { hook: true, store: true },
       };
 
@@ -196,9 +278,290 @@
       };
       const lyricsPrefs = () => (lyricsMode ? { open: true, height: Number(params.get('lyricsHeight')) || savedLyrics().height } : savedLyrics());
 
+      // ------------------------------------------------------------------
+      // A made-up catalogue, so that Browse, albums and artists have something
+      // to show, and a pretend player, so that clicking does something.
+      const L = (english, hangul) => (korean ? hangul : english);
+      const artists = [
+        ['blue', L('The Blue Cats', '파란 고양이 밴드'), '#7F77DD', L('1.2M monthly listeners', '월간 청취자 120만명')],
+        ['loop', L('Loop & Break', '루프 앤 브레이크'), '#1D9E75', L('840K monthly listeners', '월간 청취자 84만명')],
+        ['rebase', L('Rebase', '리베이스'), '#D85A30', L('310K monthly listeners', '월간 청취자 31만명')],
+        ['comp', L('The Compilers', '컴파일러스'), '#378ADD', L('95K monthly listeners', '월간 청취자 9.5만명')],
+        ['stack', L('Stack Trace', '스택 트레이스'), '#D4537E', L('2.4M monthly listeners', '월간 청취자 240만명')],
+        ['seg', L('Segfault', '세그폴트'), '#BA7517', L('57K monthly listeners', '월간 청취자 5.7만명')],
+      ].map(([id, name, color, listeners]) => ({ id, name, color, listeners }));
+      const albums = [
+        ['night', 'blue', L('Night Shift', '야간 작업'), 2025, '#534AB7', [L('Midnight Commit', '새벽 코딩'), L('Second Shift', '두 번째 근무'), L('Coffee at Three', '새벽 세 시의 커피'), L('Empty Office', '빈 사무실'), L('First Train Home', '첫차')]],
+        ['day', 'blue', L('Day Job', '낮의 일'), 2023, '#3C3489', [L('Stand-up', '아침 회의'), L('Lunch Break', '점심시간'), L('Ticket Number Nine', '아홉 번째 티켓')]],
+        ['forever', 'loop', L('Loop Forever', '끝없는 루프'), 2024, '#0F6E56', [L('Semicolon Nights', '세미콜론의 밤'), L('While True', '와일 트루'), L('Off by One', '하나 차이'), L('Break', '브레이크')]],
+        ['conflict', 'rebase', L('Merge Conflicts', '머지 컨플릭트'), 2024, '#993C1D', [L('Merge Conflict Blues', '머지 컨플릭트 블루스'), L('Force Push', '강제 푸시'), L('Cherry Pick', '체리 픽')]],
+        ['types', 'comp', L('Strictly Typed', '엄격한 타입'), 2022, '#185FA5', [L('Type Error', '타입 에러'), L('Any', '애니'), L('Generic Love Song', '제네릭 러브 송')]],
+        ['trace', 'stack', L('Read the Logs', '로그를 읽어라'), 2025, '#993556', [L('Debug Waltz', '디버그 왈츠'), L('Line 42', '42번째 줄'), L('Works on My Machine', '내 컴퓨터에선 되는데')]],
+        ['core', 'seg', L('Core Dumped', '코어 덤프'), 2021, '#854F0B', [L('Null Pointer', '널 포인터'), L('Refactoring', '리팩터링'), L('Dangling', '댕글링')]],
+      ].map(([id, artistId, title, year, color, tracks]) => ({ id, artistId, title, year, color, tracks }));
+      const artistOf = (id) => artists.find((a) => a.id === id);
+      const catalogue = [];
+      for (const album of albums) {
+        album.songs = album.tracks.map((title, index) => {
+          const seconds = 150 + ((title.length * 37 + index * 53) % 140);
+          const song = { videoId: `sng-${album.id}-${index}`, title, artist: artistOf(album.artistId).name, album: album.title, albumId: album.id, artistId: album.artistId, durationSec: seconds, duration: `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`, thumbnail: art(album.color) };
+          catalogue.push(song);
+          return song;
+        });
+      }
+      // Songs met elsewhere (the queue, search results, the songs of a playlist) are remembered too.
+      const known = new Map(catalogue.map((song) => [song.videoId, song]));
+      const remember = (videoId, title, artist, thumbnail, duration) => {
+        if (!known.has(videoId)) {
+          const twin = catalogue.find((song) => song.title === title) || catalogue[(videoId.length * 7) % catalogue.length];
+          known.set(videoId, { ...twin, videoId, title, artist: artist || twin.artist, thumbnail: thumbnail || twin.thumbnail, duration: duration || twin.duration });
+        }
+        return known.get(videoId);
+      };
+      for (const item of queue) remember(item.videoId, item.title, item.artist, item.thumbnail, item.duration);
+
+      const songItem = (song, extra = {}) => ({ kind: 'song', videoId: song.videoId, title: song.title, subtitle: `${L('Song', '노래')} • ${song.artist}`, thumbnail: song.thumbnail, ...extra });
+      const albumItem = (album) => ({ kind: 'album', pageId: `album:${album.id}`, playlistId: `OLAK-${album.id}`, title: album.title, subtitle: `${L('Album', '앨범')} • ${artistOf(album.artistId).name} • ${album.year}`, thumbnail: art(album.color) });
+      const artistItem = (artist, note) => ({ kind: 'artist', pageId: `artist:${artist.id}`, title: artist.name, subtitle: note || L('Artist', '아티스트'), thumbnail: art(artist.color) });
+      const listItem = (id, title, subtitle, color) => ({ kind: 'playlist', playlistId: id, title, subtitle, thumbnail: art(color) });
+      const pick = (...indexes) => indexes.map((index) => catalogue[index % catalogue.length]);
+
+      function pageFor(pageId) {
+        if (pageId === 'home') {
+          return {
+            title: L('Home', '홈'),
+            shelves: [
+              { title: L('Listen again', '다시 듣기'), items: [listItem('PL1', L('Lo-fi for Coding', '코딩할 때 듣는 로파이'), L('Playlist • 42 songs', '재생목록 • 곡 42개'), '#534AB7'), songItem(catalogue[0]), albumItem(albums[2]), artistItem(artists[4])] },
+              { title: L('Quick picks', '빠른 선곡'), items: pick(9, 13, 17, 21, 5).map((song) => songItem(song)) },
+              { title: L('Albums for you', '추천 앨범'), items: [albums[0], albums[5], albums[4]].map(albumItem) },
+              { title: L('Mixed for you', '맞춤 믹스'), items: [listItem('PLmix1', L('My Supermix', '나만의 슈퍼믹스'), L('Playlist • YouTube Music', '재생목록 • YouTube Music'), '#0F6E56'), listItem('PLmix2', L('Focus Mix', '집중 믹스'), L('Playlist • YouTube Music', '재생목록 • YouTube Music'), '#185FA5')] },
+            ],
+          };
+        }
+        if (pageId === 'charts') {
+          return {
+            title: L('Charts', '차트'),
+            shelves: [
+              { title: L('Top songs', '인기곡'), items: [listItem('PLchart1', L('Top 100 Songs', '인기곡 Top 100'), L('Chart • updated today', '차트 • 오늘 업데이트'), '#A32D2D'), listItem('PLchart2', L('Top 100 Music Videos', '인기 뮤직비디오 Top 100'), L('Chart • updated today', '차트 • 오늘 업데이트'), '#72243E')] },
+              { title: L('Top artists', '인기 아티스트'), items: [4, 0, 1, 2, 3, 5].map((index, rank) => artistItem(artists[index], `${rank + 1} • ${artists[index].listeners}`)) },
+            ],
+          };
+        }
+        if (pageId === 'new') return { title: L('New albums', '새 앨범'), shelves: [{ title: L('New albums and singles', '새 앨범 및 싱글'), items: [...albums].sort((a, b) => b.year - a.year).map(albumItem) }] };
+        if (pageId === 'history') {
+          return {
+            title: L('Recently played', '최근 들은 곡'),
+            shelves: [
+              { title: L('Today', '오늘'), items: pick(0, 8, 12, 15, 3).map((song) => songItem(song)) },
+              { title: L('Yesterday', '어제'), items: pick(18, 21, 1, 9, 23, 6).map((song) => songItem(song)) },
+              { title: L('This week', '이번 주'), items: pick(4, 13, 16, 19, 22, 2, 10).map((song) => songItem(song)) },
+            ],
+          };
+        }
+        const [kind, id] = pageId.split(':');
+        if (kind === 'album') {
+          const album = albums.find((a) => a.id === id);
+          if (!album) return null;
+          const artist = artistOf(album.artistId);
+          return {
+            title: album.title,
+            subtitle: `${L('Album', '앨범')} • ${artist.name} • ${album.year} • ${L(`${album.songs.length} songs`, `곡 ${album.songs.length}개`)}`,
+            thumbnail: art(album.color),
+            playlistId: `OLAK-${album.id}`,
+            shelves: [
+              { title: '', items: album.songs.map((song, index) => ({ kind: 'song', videoId: song.videoId, title: song.title, subtitle: song.artist, thumbnail: song.thumbnail, trailing: song.duration, inList: true, number: index + 1 })) },
+              { title: L(`More from ${artist.name}`, `${artist.name}의 다른 앨범`), items: albums.filter((a) => a.artistId === album.artistId && a.id !== album.id).map(albumItem) },
+              { title: L('Artist', '아티스트'), items: [artistItem(artist)] },
+            ].filter((shelf) => shelf.items.length > 0),
+          };
+        }
+        if (kind === 'artist') {
+          const artist = artistOf(id);
+          if (!artist) return null;
+          const own = catalogue.filter((song) => song.artistId === id);
+          return {
+            title: artist.name,
+            subtitle: `${L('Artist', '아티스트')} • ${artist.listeners}`,
+            thumbnail: art(artist.color),
+            round: true,
+            shelves: [
+              { title: L('Top songs', '인기곡'), items: own.slice(0, 5).map((song) => ({ ...songItem(song), subtitle: `${song.album} • ${song.duration}` })) },
+              { title: L('Albums', '앨범'), items: albums.filter((a) => a.artistId === id).map(albumItem) },
+              { title: L('Fans might also like', '팬이 좋아할 만한 다른 아티스트'), items: artists.filter((a) => a.id !== id).slice(0, 3).map((a) => artistItem(a)) },
+            ],
+          };
+        }
+        return null;
+      }
+
+      /** The songs a pretend list plays: an album's, or a few for any playlist. */
+      const songsOfList = (playlistId) => {
+        const album = albums.find((a) => `OLAK-${a.id}` === playlistId);
+        if (album) return album.songs;
+        const start = [...playlistId].reduce((sum, char) => sum + char.charCodeAt(0), 0);
+        return pick(start, start + 5, start + 9, start + 14, start + 18);
+      };
+
       const sent = [];
       window.__sent = sent;
       const push = (message) => window.postMessage(message, '*');
+
+      // ------------------------------------------------------------------
+      // The pretend player: what the Chrome extension and YouTube Music would do.
+      const current = sessions[stateName] || sessions.playing;
+      const live = current.player; // null on the screens shown before connecting
+      const pushSession = () => push({ type: 'session', session: current });
+      const queueRow = (song, automix) => ({ index: 0, videoId: song.videoId, title: song.title, artist: song.artist, duration: song.duration, thumbnail: song.thumbnail, selected: false, automix });
+      const renumber = () => live.queue.forEach((item, index) => (item.index = index));
+      const suggestions = () => pick(live.queue.length + 3, live.queue.length + 8, live.queue.length + 12).map((song) => queueRow(song, true));
+      function startSong(song, list) {
+        live.track = { videoId: song.videoId, title: song.title, artist: song.artist, album: song.album, thumbnail: song.thumbnail, durationSec: song.durationSec || 200, likeStatus: 'INDIFFERENT' };
+        live.playing = true;
+        live.positionSec = 0;
+        if (list) {
+          live.queue = list.map((item) => queueRow(item, false));
+          if (live.autoplay) live.queue.push(...suggestions());
+        }
+        for (const item of live.queue) item.selected = item.videoId === song.videoId;
+        if (!live.queue.some((item) => item.selected)) live.queue.unshift({ ...queueRow(song, false), selected: true });
+        renumber();
+      }
+      function runCommand(name, args) {
+        if (!live) return;
+        const at = live.queue.findIndex((item) => item.selected);
+        const a = args || {};
+        if (name === 'playPause') live.playing = !live.playing;
+        else if (name === 'toggleLike' && live.track) live.track.likeStatus = live.track.likeStatus === 'LIKE' ? 'INDIFFERENT' : 'LIKE';
+        else if (name === 'toggleMute') live.muted = !live.muted;
+        else if (name === 'setVolume') live.volume = a.volume;
+        else if (name === 'seek') live.positionSec = a.positionSec;
+        else if (name === 'cycleRepeat') live.repeat = { NONE: 'ALL', ALL: 'ONE', ONE: 'NONE' }[live.repeat];
+        else if (name === 'shuffle') live.queue = [...live.queue.slice(0, at + 1), ...live.queue.slice(at + 1).filter((item) => !item.automix).reverse(), ...live.queue.filter((item) => item.automix)];
+        else if ((name === 'next' || name === 'previous') && live.queue[at + (name === 'next' ? 1 : -1)]) startSong(known.get(live.queue[at + (name === 'next' ? 1 : -1)].videoId));
+        else if (name === 'playQueueIndex' && live.queue[a.index]) startSong(known.get(live.queue[a.index].videoId));
+        else if (name === 'playVideo') {
+          const list = a.playlistId ? songsOfList(a.playlistId) : null;
+          const song = a.videoId ? known.get(a.videoId) : list && list[0];
+          if (song) startSong(song, list || [song]);
+        } else if (name === 'queueAdd' && known.get(a.videoId)) {
+          const firstSuggestion = live.queue.findIndex((item) => item.automix);
+          const where = a.where === 'next' ? at + 1 : firstSuggestion >= 0 ? firstSuggestion : live.queue.length;
+          live.queue.splice(where, 0, queueRow(known.get(a.videoId), false));
+        } else if (name === 'queueRemove') live.queue.splice(a.index, 1);
+        else if (name === 'queueClear') live.queue = live.queue.filter((item, index) => index <= at || item.automix);
+        else if (name === 'setAutoplay') {
+          live.autoplay = !!a.enabled;
+          live.queue = live.queue.filter((item) => !item.automix);
+          if (live.autoplay) live.queue.push(...suggestions());
+        }
+        renumber();
+        pushSession();
+      }
+
+      // ------------------------------------------------------------------
+      // Stand-ins for the parts the editor draws itself.
+      /** As the extension does: a notice in the sidebar. */
+      function status(text, tone = 'ok') {
+        push({ type: 'toast', text, tone });
+      }
+      const closeFloating = () => document.querySelectorAll('.fake-menu, .fake-pick').forEach((node) => node.remove());
+
+      /** The editor's chooser (Quick Pick): the playlists a song can be added to. */
+      function choosePlaylist(videoId, title) {
+        closeFloating();
+        const mine = playlists.items.filter((item) => item.id !== 'LM');
+        const box = document.createElement('div');
+        box.className = 'fake-pick';
+        const ask = document.createElement('div');
+        ask.className = 'ask';
+        ask.textContent = L(`Add "${title}" to a playlist`, `"${title}"을(를) 추가할 재생목록`);
+        box.appendChild(ask);
+        mine.forEach((list, index) => {
+          const button = document.createElement('button');
+          if (index === 0) button.className = 'on';
+          const name = document.createElement('span');
+          name.textContent = list.title;
+          const note = document.createElement('small');
+          note.textContent = list.subtitle;
+          button.append(name, note);
+          button.addEventListener('click', () => {
+            closeFloating();
+            // The playlist grows by one, as it would in YouTube Music.
+            list.subtitle = list.subtitle.replace(/\d+/, (count) => String(Number(count) + 1));
+            push({ type: 'playlists', playlists });
+            status(L(`Added to ${list.title}`, `${list.title}에 추가했습니다`));
+          });
+          box.appendChild(button);
+        });
+        document.documentElement.appendChild(box);
+      }
+
+      /** The right-click menu, with the entries the extension would offer for what was clicked. */
+      document.addEventListener('contextmenu', (event) => {
+        event.preventDefault();
+        closeFloating();
+        // Like the editor: what an element says is added to what the elements around it say.
+        let ctx = {};
+        for (let node = event.target; node && node !== document.documentElement; node = node.parentElement) {
+          if (node.dataset && node.dataset.vscodeContext) ctx = { ...JSON.parse(node.dataset.vscodeContext), ...ctx };
+        }
+        const section = ctx.webviewSection;
+        if (!section) return;
+        const song = ctx.videoId ? known.get(ctx.videoId) : null;
+        const entries = [];
+        const add = (label, run) => entries.push([label, run]);
+        const line = () => entries.length && entries[entries.length - 1] !== null && entries.push(null);
+        if (/^(queueItem|automixItem)$/.test(section)) add(L('Play', '재생'), () => runCommand('playQueueIndex', { index: ctx.index }));
+        if (/^(searchItem|playlistTrack|pageItem)$/.test(section)) add(L('Play', '재생'), () => runCommand('playVideo', { videoId: ctx.videoId, playlistId: ctx.playlistId }));
+        if (/^(searchList|playlist|pageList|pageAlbum)$/.test(section) && ctx.playlistId) add(L('Play', '재생'), () => runCommand('playVideo', { playlistId: ctx.playlistId }));
+        if (/^(searchItem|playlistTrack|pageItem)$/.test(section)) {
+          add(L('Play next', '다음에 재생'), () => runCommand('queueAdd', { videoId: ctx.videoId, where: 'next' }));
+          add(L('Add to queue', '큐에 추가'), () => runCommand('queueAdd', { videoId: ctx.videoId, where: 'end' }));
+        }
+        if (song) {
+          line();
+          add(L('Add to playlist…', '재생목록에 추가…'), () => choosePlaylist(song.videoId, song.title));
+          line();
+          add(L('Go to album', '앨범으로 이동'), () => push({ type: 'openPage', pageId: `album:${song.albumId}`, title: song.album }));
+          add(L('Go to artist', '아티스트로 이동'), () => push({ type: 'openPage', pageId: `artist:${song.artistId}`, title: artistOf(song.artistId).name }));
+        }
+        if (section === 'queueItem') {
+          line();
+          add(L('Remove from queue', '큐에서 삭제'), () => runCommand('queueRemove', { index: ctx.index }));
+        }
+        line();
+        add(L('Copy link', '링크 복사'), () => status(L('Link copied', '링크를 복사했습니다')));
+        const menu = document.createElement('div');
+        menu.className = 'fake-menu';
+        for (const entry of entries) {
+          if (entry === null) {
+            menu.appendChild(document.createElement('hr'));
+            continue;
+          }
+          const button = document.createElement('button');
+          button.textContent = entry[0];
+          button.addEventListener('click', () => {
+            closeFloating();
+            entry[1]();
+          });
+          menu.appendChild(button);
+        }
+        document.documentElement.appendChild(menu);
+        menu.style.left = `${Math.min(event.clientX, window.innerWidth - menu.offsetWidth - 4)}px`;
+        menu.style.top = `${Math.min(event.clientY, window.innerHeight - menu.offsetHeight - 4)}px`;
+      });
+      document.addEventListener('pointerdown', (event) => {
+        if (!(event.target instanceof Element) || !event.target.closest('.fake-menu, .fake-pick')) closeFloating();
+      });
+      document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') closeFloating();
+      });
+      if (params.has('sample')) {
+        const note = document.createElement('div');
+        note.className = 'fake-note';
+        note.textContent = L('A sample with made-up songs. Nothing here reaches YouTube Music. Right-click a song for its menu.', '지어낸 곡으로 만든 체험용 화면입니다. YouTube Music에는 아무것도 전달되지 않습니다. 곡을 우클릭하면 메뉴가 나옵니다.');
+        document.documentElement.appendChild(note);
+      }
 
       window.acquireVsCodeApi = () => ({
         getState: () => null,
@@ -207,13 +570,18 @@
           sent.push(message);
           if (message.type === 'ready') {
             push({ type: 'config', config: { queuePreviewCount: 5, port: 47821, lyrics: lyricsPrefs() } });
-            push({ type: 'session', session: sessions[stateName] || sessions.playing });
+            pushSession();
             push({ type: 'playlists', playlists });
             if (stateName === 'search') push({ type: 'focusSearch' });
             // For pictures: open playlists, run a search and pick a filter without anyone clicking.
             const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
             (async () => {
               await pause(100);
+              // ?page=home or ?page=album:night opens that page, as "Go to album" would.
+              if (params.get('page')) {
+                push({ type: 'openPage', pageId: params.get('page') });
+                await pause(500);
+              }
               for (const id of (params.get('open') || '').split(',').filter(Boolean)) {
                 const rows = [...document.querySelectorAll('.row')];
                 const target = rows.find((row) => (row.dataset.vscodeContext || '').includes(`"playlistId":"${id}"`) && row.hasAttribute('aria-expanded'));
@@ -253,7 +621,15 @@
                 ];
             // No filter: everything. "Songs" (filter0) and "Videos" (filter1): songs only. Otherwise lists only.
             const items = !message.params ? [...songs, ...lists] : ['filter0', 'filter1'].includes(message.params) ? songs : lists;
+            for (const item of songs) remember(item.videoId, item.title, item.subtitle.split(' • ')[1], item.thumbnail);
             setTimeout(() => push({ type: 'searchResults', requestId: message.requestId, items, filters }), 150);
+          }
+          if (message.type === 'cmd') runCommand(message.name, message.args);
+          if (message.type === 'addToPlaylist') choosePlaylist(message.videoId, message.title);
+          if (message.type === 'page') {
+            const page = pageFor(message.pageId);
+            const answer = page ? { page } : { error: korean ? 'YouTube Music에 보낸 요청이 실패했습니다.' : 'The request to YouTube Music failed.' };
+            setTimeout(() => push({ type: 'page', requestId: message.requestId, pageId: message.pageId, ...answer }), 250);
           }
           if (message.type === 'lyricsPrefs') localStorage.setItem('bside-preview-lyrics', JSON.stringify({ open: message.open, height: message.height }));
           if (message.type === 'lyrics') {
@@ -267,6 +643,7 @@
           }
           if (message.type === 'playlistTracks') {
             const tracks = songs.slice(1, 6).map(([title, artist, duration, color], index) => ({ videoId: message.playlistId + '-' + index, title, artist, duration, thumbnail: art(color) }));
+            for (const track of tracks) remember(track.videoId, track.title, track.artist, track.thumbnail, track.duration);
             setTimeout(() => push({ type: 'playlistTracks', requestId: message.requestId, playlistId: message.playlistId, tracks: message.playlistId === 'PL2' ? [] : tracks, hasMore: message.playlistId === 'LM' }), 200);
           }
         },

@@ -38,6 +38,8 @@ export interface PlayerState {
   repeat: RepeatMode;
   queue: QueueItem[];
   playlistId: string | null;
+  /** Whether similar songs follow the queue. Null when the page does not say (limited mode, an older Chrome extension). */
+  autoplay: boolean | null;
   source: { hook: boolean; store: boolean };
 }
 
@@ -91,6 +93,73 @@ export interface PlaylistTracks {
   tracks: PlaylistTrack[];
   /** True when the playlist has more songs than were returned. */
   hasMore: boolean;
+}
+
+/**
+ * A page from Browse: Home, Charts, New albums, Recently played, an album or
+ * an artist. It is made of shelves; a shelf is a title and the things under it.
+ */
+export interface Page {
+  id: string;
+  /** Empty for the fixed pages (Home, Charts…), which the front end names itself. */
+  title: string;
+  subtitle: string;
+  thumbnail: string | null;
+  /** Plays all of it (an album). */
+  playlistId: string | null;
+  /** True for an artist, whose picture is shown round. */
+  round: boolean;
+  shelves: PageShelf[];
+}
+
+export interface PageShelf {
+  title: string;
+  items: PageItem[];
+}
+
+/**
+ * song: `videoId`. playlist: `playlistId`, and its songs can be listed.
+ * album: `pageId` opens it, `playlistId` plays it. artist: `pageId` opens it.
+ */
+export interface PageItem {
+  kind: 'song' | 'playlist' | 'album' | 'artist';
+  title: string;
+  subtitle: string;
+  thumbnail: string | null;
+  videoId: string | null;
+  playlistId: string | null;
+  pageId: string | null;
+  /** A song's length, where the page gives it. */
+  trailing: string;
+  /** One of the page's own songs (an album's): played inside the page's list, and numbered. */
+  inList: boolean;
+  number: number | null;
+}
+
+/** A playlist a song can be added to: one that YouTube Music's "Save to playlist" menu offers. */
+export interface AddTarget {
+  id: string;
+  title: string;
+  subtitle: string;
+  thumbnail: string | null;
+}
+
+export interface AddResult {
+  added: boolean;
+  /** True when the song was already in the playlist, so nothing was added. */
+  duplicate: boolean;
+  /**
+   * When it was neither added nor already there: the names of the parts of
+   * YouTube Music's answer (not their contents), for the log.
+   */
+  keys: string[];
+}
+
+/** The pages of a song's album and artist, where it has them. */
+export interface SongLinks {
+  videoId: string;
+  albumId: string | null;
+  artistId: string | null;
 }
 
 export interface Lyrics {

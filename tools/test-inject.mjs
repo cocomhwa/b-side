@@ -628,6 +628,201 @@ await step('lyrics come from the song\'s own lyrics page; a song without any ans
   fetchResponse = {};
 });
 
+await step('the queue is cleared after the current song only; autoplay is switched the way the page does it', async () => {
+  // Two more songs wait after the selected one (index 1).
+  state.queue.items.push(queueItem('ddd444', 'Fourth', 'Delta', '3:10', false), queueItem('eee555', 'Fifth', 'Epsilon', '2:50', false));
+  const before = dispatched.length;
+  assert.equal((await command('queueClear')).ok, true);
+  assert.deepEqual(dispatched.slice(before), [{ type: 'REMOVE_ITEM', payload: 3 }, { type: 'REMOVE_ITEM', payload: 2 }], 'from the end, and never the current song or what came before it');
+  state.queue.items.length = 2;
+  const nothing = dispatched.length;
+  await command('queueClear');
+  assert.equal(dispatched.length, nothing, 'nothing waits, so nothing is removed');
+
+  state.queue.autoplay = true;
+  toPage({ type: 'resync' });
+  await settle();
+  assert.equal(posted.filter((m) => m.type === 'state').at(-1).state.autoplay, true);
+  // With autoplay off, what it would have suggested is not listed (YouTube Music hides it too); switched on, it is back.
+  const listed = () => posted.filter((m) => m.type === 'state').at(-1).state.queue.map((item) => [item.videoId, item.automix]);
+  assert.deepEqual(listed(), [['aaa111', false], ['bbb222', false], ['ccc333', true]]);
+  state.queue.autoplay = false;
+  toPage({ type: 'resync' });
+  await settle();
+  assert.equal(posted.filter((m) => m.type === 'state').at(-1).state.autoplay, false);
+  assert.deepEqual(listed(), [['aaa111', false], ['bbb222', false]]);
+  state.queue.autoplay = true;
+  toPage({ type: 'resync' });
+  await settle();
+  assert.deepEqual(listed(), [['aaa111', false], ['bbb222', false], ['ccc333', true]]);
+  const start = dispatched.length;
+  await command('setAutoplay', { enabled: false });
+  assert.deepEqual(dispatched.slice(start), [{ type: 'SET_AUTOPLAY_ENABLED', payload: false }, { type: 'HAS_USER_CHANGED_DEFAULT_AUTOPLAY_MODE', payload: true }]);
+  await command('setAutoplay', { enabled: 'yes' });
+  assert.deepEqual(dispatched.at(-2), { type: 'SET_AUTOPLAY_ENABLED', payload: false }, 'only a real true switches it on');
+  delete state.queue.autoplay;
+});
+
+await step('a song is added only to a playlist the "Save to playlist" menu offers, and only added', async () => {
+  const option = (playlistId, title, actions) => ({
+    playlistAddToOptionRenderer: {
+      playlistId,
+      title: { runs: [{ text: title }] },
+      shortBylineText: { runs: [{ text: '트랙 42개' }] },
+      addToPlaylistServiceEndpoint: { playlistEditEndpoint: { playlistId, actions: actions || [{ action: 'ACTION_ADD_VIDEO', addedVideoId: 'song_abc-12', dedupeOption: 'DEDUPE_OPTION_CHECK' }] } },
+      removeFromPlaylistServiceEndpoint: { playlistEditEndpoint: { playlistId, actions: [{ action: 'ACTION_REMOVE_VIDEO_BY_VIDEO_ID', removedVideoId: 'song_abc-12' }] } },
+    },
+  });
+  const menu = { contents: [{ addToPlaylistRenderer: { playlists: [option('PLmine-1', 'Lo-fi for Coding'), option('PLmine-2', '집중 모드'), option('PLodd', 'Odd', [{ action: 'ACTION_REMOVE_VIDEO_BY_VIDEO_ID', removedVideoId: 'song_abc-12' }]), option('PLother', 'Other song', [{ action: 'ACTION_ADD_VIDEO', addedVideoId: 'another_song' }])] } }] };
+  let edit = { status: 'STATUS_SUCCEEDED' };
+  fetchResponse = (url) => (url.startsWith('/youtubei/v1/playlist/get_add_to_playlist') ? menu : edit);
+
+  const targets = await command('getAddTargets', { videoId: 'song_abc-12' });
+  assert.equal(targets.ok, true, targets.error);
+  assert.deepEqual(JSON.parse(fetchCalls.at(-1).init.body).videoIds, ['song_abc-12']);
+  assert.deepEqual(targets.data.slice(0, 2), [
+    { id: 'PLmine-1', title: 'Lo-fi for Coding', subtitle: '트랙 42개', thumbnail: null },
+    { id: 'PLmine-2', title: '집중 모드', subtitle: '트랙 42개', thumbnail: null },
+  ]);
+
+  const added = await command('addToPlaylist', { videoId: 'song_abc-12', playlistId: 'PLmine-2' });
+  assert.deepEqual(added.data, { added: true, duplicate: false });
+  const sentEdit = fetchCalls.at(-1);
+  assert.ok(sentEdit.url.startsWith('/youtubei/v1/browse/edit_playlist'));
+  const body = JSON.parse(sentEdit.init.body);
+  assert.equal(body.playlistId, 'PLmine-2');
+  assert.deepEqual(body.actions, [{ action: 'ACTION_ADD_VIDEO', addedVideoId: 'song_abc-12', dedupeOption: 'DEDUPE_OPTION_CHECK' }], 'exactly one action: add this song, with the duplicate check');
+
+  // Already there: YouTube Music asks instead of adding, and offers to add it anyway (the request without the
+  // duplicate check). Whatever shape the question takes, that offer marks it; it is reported, never taken up.
+  const addAnyway = { playlistEditEndpoint: { playlistId: 'PLmine-1', actions: [{ action: 'ACTION_ADD_VIDEO', addedVideoId: 'song_abc-12', dedupeOption: 'DEDUPE_OPTION_SKIP' }] } };
+  for (const question of [
+    { status: 'STATUS_FAILED', actions: [{ confirmDialogEndpoint: { content: { confirmDialogRenderer: { title: { runs: [{ text: 'Duplicate' }] } } } } }] },
+    { status: 'STATUS_FAILED', actions: [{ addToToastAction: { item: { notificationActionRenderer: { responseText: { runs: [{ text: 'Already in the playlist' }] }, actionButton: { buttonRenderer: { serviceEndpoint: addAnyway } } } } } }] },
+    { actions: [{ openPopupAction: { popup: { someNewDialogRenderer: { buttons: [{ command: addAnyway }] } } } }] },
+  ]) {
+    edit = question;
+    const calls = fetchCalls.length;
+    assert.deepEqual((await command('addToPlaylist', { videoId: 'song_abc-12', playlistId: 'PLmine-1' })).data, { added: false, duplicate: true });
+    assert.equal(fetchCalls.length, calls + 2, 'the menu and one attempt; the offer to add it anyway is not taken up');
+  }
+  // An answer that is neither: not added, and the names of its parts (not their contents) come back for the log.
+  edit = { status: 'STATUS_FAILED', actions: [{ addToToastAction: { item: { notificationTextRenderer: { successResponseText: { runs: [{ text: 'secret words' }] } } } } }] };
+  const unknown = (await command('addToPlaylist', { videoId: 'song_abc-12', playlistId: 'PLmine-1' })).data;
+  assert.deepEqual([unknown.added, unknown.duplicate], [false, false]);
+  assert.deepEqual(unknown.keys, ['status', 'actions', 'addToToastAction', 'item', 'notificationTextRenderer', 'successResponseText', 'runs', 'text']);
+  assert.ok(!JSON.stringify(unknown).includes('secret words'));
+
+  // Not in the menu, or an entry that would do anything but add this song: nothing is sent.
+  for (const playlistId of ['PLnot-offered', 'PLodd', 'PLother']) {
+    const calls = fetchCalls.length;
+    const refused = await command('addToPlaylist', { videoId: 'song_abc-12', playlistId });
+    assert.equal(refused.error, 'playlist_not_offered', playlistId);
+    assert.equal(fetchCalls.length, calls + 1, 'only the menu was asked for');
+    assert.ok(fetchCalls.at(-1).url.startsWith('/youtubei/v1/playlist/get_add_to_playlist'));
+  }
+  const untouched = fetchCalls.length;
+  for (const bad of [{ videoId: 'x', playlistId: 'PLmine-1' }, { videoId: 'song_abc-12', playlistId: 'PL 1' }, { videoId: 'song_abc-12', playlistId: '../x' }, { videoId: 'song_abc-12' }, {}]) {
+    assert.equal((await command('addToPlaylist', bad)).ok, false, JSON.stringify(bad));
+  }
+  assert.equal((await command('getAddTargets', { videoId: 'bad id' })).ok, false);
+  assert.equal(fetchCalls.length, untouched, 'malformed ids must not reach YouTube Music');
+  fetchResponse = {};
+});
+
+await step('pages: shelves in order, with songs, playlists, albums and artists; an album numbers its songs', async () => {
+  const page = (type) => ({ browseEndpointContextSupportedConfigs: { browseEndpointContextMusicConfig: { pageType: type } } });
+  const runs = (value) => ({ runs: [{ text: value }] });
+  const playButton = (endpoint) => ({ musicItemThumbnailOverlayRenderer: { content: { musicPlayButtonRenderer: { playNavigationEndpoint: endpoint } } } });
+  const card = (title, subtitle, navigationEndpoint, playlistId) => ({
+    musicTwoRowItemRenderer: {
+      title: runs(title),
+      subtitle: runs(subtitle),
+      navigationEndpoint,
+      thumbnailRenderer: { musicThumbnailRenderer: { thumbnail: { thumbnails: [{ url: 'https://lh3.googleusercontent.com/card', width: 226 }] } } },
+      ...(playlistId ? { thumbnailOverlay: playButton({ watchPlaylistEndpoint: { playlistId } }) } : {}),
+    },
+  });
+  const albumCard = card('Day Job', 'Album • 2023', { browseEndpoint: { browseId: 'MPREb_dayjob12', ...page('MUSIC_PAGE_TYPE_ALBUM') } }, 'OLAK5uy_dayjob');
+  const artistCard = card('Segfault', 'Artist', { browseEndpoint: { browseId: 'UCabcdefghijklmnopqrstuv', ...page('MUSIC_PAGE_TYPE_ARTIST') } });
+  const listCard = card('Focus Mix', 'Playlist', { browseEndpoint: { browseId: 'VLRDCLAK5uy_mix', ...page('MUSIC_PAGE_TYPE_PLAYLIST') } }, 'RDCLAK5uy_mix');
+  const videoCard = card('A video', 'Song • Someone', { watchEndpoint: { videoId: 'video_12345' } });
+  const oddCard = card('A podcast', 'Podcast', { browseEndpoint: { browseId: 'MPSPodd', ...page('MUSIC_PAGE_TYPE_PODCAST_SHOW_DETAIL_PAGE') } });
+  const track = (videoId, title, length) => ({
+    musicResponsiveListItemRenderer: {
+      playlistItemData: { videoId },
+      flexColumns: [title, 'The Blue Cats'].map((value) => ({ musicResponsiveListItemFlexColumnRenderer: { text: runs(value) } })),
+      fixedColumns: [{ musicResponsiveListItemFixedColumnRenderer: { text: runs(length) } }],
+    },
+  });
+
+  // Home: two shelves, in the order they are on the page; things B-Side has no use for are left out.
+  fetchResponse = { contents: { sections: [
+    { musicCarouselShelfRenderer: { header: { musicCarouselShelfBasicHeaderRenderer: { title: runs('다시 듣기') } }, contents: [listCard, videoCard, oddCard, albumCard] } },
+    { musicShelfRenderer: { title: runs('Quick picks'), contents: [track('quick_00001', 'Type Error', '3:33')] } },
+    { gridRenderer: { header: { gridHeaderRenderer: { title: runs('Artists') } }, items: [artistCard] } },
+    { musicCarouselShelfRenderer: { header: {}, contents: [oddCard] } },
+  ] } };
+  const home = await command('getPage', { pageId: 'home' });
+  assert.equal(home.ok, true, home.error);
+  assert.equal(JSON.parse(fetchCalls.at(-1).init.body).browseId, 'FEmusic_home');
+  assert.deepEqual(home.data.shelves.map((shelf) => [shelf.title, shelf.items.map((item) => `${item.kind}:${item.videoId || item.pageId || item.playlistId}`)]), [
+    ['다시 듣기', ['playlist:RDCLAK5uy_mix', 'song:video_12345', 'album:MPREb_dayjob12']],
+    ['Quick picks', ['song:quick_00001']],
+    ['Artists', ['artist:UCabcdefghijklmnopqrstuv']],
+  ]);
+  assert.deepEqual(home.data.shelves[0].items[2], { kind: 'album', pageId: 'MPREb_dayjob12', playlistId: 'OLAK5uy_dayjob', title: 'Day Job', subtitle: 'Album • 2023', thumbnail: 'https://lh3.googleusercontent.com/card' });
+  assert.deepEqual([home.data.title, home.data.playlistId, home.data.round], ['', null, false]);
+  for (const [name, browseId] of [['charts', 'FEmusic_charts'], ['new', 'FEmusic_new_releases_albums'], ['history', 'FEmusic_history']]) {
+    await command('getPage', { pageId: name });
+    assert.equal(JSON.parse(fetchCalls.at(-1).init.body).browseId, browseId);
+  }
+
+  // An album: its header, its own songs numbered and marked as played inside it, then more albums.
+  fetchResponse = { contents: { twoColumnBrowseResultsRenderer: {
+    tabs: [{ musicResponsiveHeaderRenderer: {
+      title: runs('Night Shift'), straplineTextOne: runs('The Blue Cats'), subtitle: runs('Album • 2025'), secondSubtitle: runs('2 songs'),
+      thumbnail: { musicThumbnailRenderer: { thumbnail: { thumbnails: [{ url: 'https://lh3.googleusercontent.com/cover', width: 544 }] } } },
+      buttons: [{ musicPlayButtonRenderer: { playNavigationEndpoint: { watchEndpoint: { videoId: 'trk_000001', playlistId: 'OLAK5uy_night' } } } }],
+    } }],
+    secondaryContents: { sectionListRenderer: { contents: [
+      { musicShelfRenderer: { contents: [track('trk_000001', 'Midnight Commit', '3:41'), track('trk_000002', 'Second Shift', '4:10')] } },
+      { musicCarouselShelfRenderer: { header: { musicCarouselShelfBasicHeaderRenderer: { title: runs('More') } }, contents: [albumCard] } },
+    ] } },
+  } } };
+  const album = await command('getPage', { pageId: 'MPREb_night12345' });
+  assert.equal(JSON.parse(fetchCalls.at(-1).init.body).browseId, 'MPREb_night12345');
+  assert.deepEqual([album.data.title, album.data.subtitle, album.data.thumbnail, album.data.playlistId], ['Night Shift', 'The Blue Cats • Album • 2025 • 2 songs', 'https://lh3.googleusercontent.com/cover', 'OLAK5uy_night']);
+  assert.deepEqual(album.data.shelves[0].items.map((item) => [item.number, item.inList, item.title, item.trailing]), [[1, true, 'Midnight Commit', '3:41'], [2, true, 'Second Shift', '4:10']]);
+  assert.equal(album.data.shelves[1].items[0].number, undefined);
+  assert.ok(!('list' in album.data.shelves[0]));
+
+  // An artist: round picture, listeners as the subtitle.
+  fetchResponse = { header: { musicImmersiveHeaderRenderer: { title: runs('Segfault'), monthlyListenerCount: runs('57K monthly listeners'), thumbnail: { musicThumbnailRenderer: { thumbnail: { thumbnails: [{ url: 'https://lh3.googleusercontent.com/face', width: 540 }] } } } } }, contents: [{ musicShelfRenderer: { title: runs('Top songs'), contents: [track('top_000001', 'Null Pointer', '')] } }] };
+  const artist = await command('getPage', { pageId: 'UCabcdefghijklmnopqrstuv' });
+  assert.deepEqual([artist.data.title, artist.data.subtitle, artist.data.round, artist.data.shelves[0].title], ['Segfault', '57K monthly listeners', true, 'Top songs']);
+
+  const untouched = fetchCalls.length;
+  for (const bad of ['FEmusic_home', 'settings', 'VLPLabc', 'MPREb_x', 'UCshort', '../home', 'home/../x', '', 7, null, 'constructor', '__proto__']) {
+    assert.equal((await command('getPage', { pageId: bad })).error, 'unknown_page', `accepted ${JSON.stringify(bad)}`);
+  }
+  assert.equal(fetchCalls.length, untouched, 'a page that is not one of ours must not be asked for');
+
+  // The album and the artist of a song come from the song's own menu.
+  const menuItem = (browseId, type) => ({ menuNavigationItemRenderer: { navigationEndpoint: { browseEndpoint: { browseId, ...page(type) } } } });
+  fetchResponse = { contents: [{ playlistPanelVideoRenderer: { menu: { menuRenderer: { items: [
+    { menuServiceItemRenderer: {} },
+    menuItem('MPREb_night12345', 'MUSIC_PAGE_TYPE_ALBUM'),
+    menuItem('UCabcdefghijklmnopqrstuv', 'MUSIC_PAGE_TYPE_ARTIST'),
+    menuItem('UCzzzzzzzzzzzzzzzzzzzzzz', 'MUSIC_PAGE_TYPE_ARTIST'),
+    menuItem('javascript:alert(1)', 'MUSIC_PAGE_TYPE_ALBUM'),
+  ] } } } }] };
+  assert.deepEqual((await command('getSongLinks', { videoId: 'song_abc-12' })).data, { videoId: 'song_abc-12', albumId: 'MPREb_night12345', artistId: 'UCabcdefghijklmnopqrstuv' });
+  fetchResponse = { contents: [] };
+  assert.deepEqual((await command('getSongLinks', { videoId: 'song_abc-12' })).data, { videoId: 'song_abc-12', albumId: null, artistId: null });
+  fetchResponse = {};
+});
+
 await step('unknown commands fail without throwing into the page', async () => {
   const result = await command('eval', { code: 'alert(1)' });
   assert.equal(result.ok, false);

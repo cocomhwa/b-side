@@ -66,7 +66,20 @@ window.BSIDE_STRINGS = {
     "resizeLyrics": "Drag to resize. Double-click to reset.",
     "loadingLyrics": "Loading lyrics…",
     "noLyrics": "No lyrics for this song.",
-    "tryAgain": "Try again"
+    "tryAgain": "Try again",
+    "browse": "Browse",
+    "home": "Home",
+    "charts": "Charts",
+    "newAlbums": "New albums",
+    "recentlyPlayed": "Recently played",
+    "back": "Back",
+    "playAll": "Play all",
+    "pageEmpty": "Nothing here yet.",
+    "clearQueue": "Clear the queue",
+    "autoplayOn": "Autoplay is on: similar songs follow the queue. Click to turn it off.",
+    "autoplayOff": "Autoplay is off. Click to turn it on.",
+    "addToPlaylist": "Add to playlist",
+    "closeNotice": "Close"
   },
   "ko": {
     "searchPlaceholder": "노래, 아티스트 검색",
@@ -131,6 +144,19 @@ window.BSIDE_STRINGS = {
     "resizeLyrics": "끌어서 높이를 조절합니다. 두 번 클릭하면 처음 높이로 돌아갑니다.",
     "loadingLyrics": "가사를 불러오는 중…",
     "noLyrics": "이 곡에는 가사가 없습니다.",
-    "tryAgain": "다시 시도"
+    "tryAgain": "다시 시도",
+    "browse": "둘러보기",
+    "home": "홈",
+    "charts": "차트",
+    "newAlbums": "새 앨범",
+    "recentlyPlayed": "최근 들은 곡",
+    "back": "뒤로",
+    "playAll": "전체 재생",
+    "pageEmpty": "아직 아무것도 없습니다.",
+    "clearQueue": "대기 중인 곡 모두 비우기",
+    "autoplayOn": "자동재생 켜짐: 큐가 끝나면 비슷한 곡이 이어집니다. 누르면 끕니다.",
+    "autoplayOff": "자동재생 꺼짐. 누르면 켭니다.",
+    "addToPlaylist": "재생목록에 추가",
+    "closeNotice": "닫기"
   }
 };

@@ -2,15 +2,15 @@
 // connection, draws it with render.ts, and turns key presses into commands.
 
 import { errorText, Translate } from '../../core/i18n';
-import { findMusic, playlistTracks, songLyrics } from '../../core/library';
+import { addTargets, addToPlaylist, findMusic, musicPage, playlistTracks, songLinks, songLyrics } from '../../core/library';
 import { Link } from '../../core/link';
 import { toPlaylists } from '../../core/parse';
-import { Playlist, Progress, SearchResult, Session } from '../../core/protocol';
+import { AddTarget, Page, Playlist, Progress, SearchResult, Session } from '../../core/protocol';
 import { watchToken } from '../../core/token';
 import { ArtMode, fetchArt, itermImage } from './art';
 import { createLink } from './client';
 import { loadConfig, saveConfig } from './config';
-import { Action, actionAt, entriesFor, Entry, Focus, Hit, layout, listHeights, LyricsView, lyricsPlacement, Model, Songs, upcoming } from './render';
+import { Action, actionAt, browseEntries, entriesFor, Entry, Focus, Hit, layout, listHeights, LyricsView, lyricsPlacement, Model, pageEntries, Songs, upcoming } from './render';
 import { Paint } from './text';
 
 export interface TuiOptions {
@@ -108,7 +108,9 @@ export async function runTui({ port, t, paint, mouse, art }: TuiOptions): Promis
     playlists: [],
     playlistsLoading: false,
     focus: 'queue',
-    cursor: { queue: 0, playlists: 0, results: 0, lyrics: 0 },
+    cursor: { queue: 0, playlists: 0, results: 0, lyrics: 0, page: 0 },
+    page: null,
+    chooser: null,
     // Whether the lyrics are on is remembered from the last time.
     lyrics: loadConfig().lyrics ? { status: 'loading' } : null,
     typing: null,
@@ -136,6 +138,20 @@ export async function runTui({ port, t, paint, mouse, art }: TuiOptions): Promis
   const openLists = new Set<string>();
   const songs = new Map<string, Songs>();
   let finished: ((code: number) => void) | null = null;
+
+  // Pages opened from Browse, one inside another; the last one is on screen.
+  interface OpenPage {
+    id: string;
+    name: string;
+    status: 'loading' | 'ready' | 'error';
+    page: Page | null;
+    error: string;
+    /** Where the cursor was, for coming back. */
+    cursor: number;
+  }
+  const pageStack: OpenPage[] = [];
+  /** The song being added to a playlist, and the playlists it can go to, while the question is open. */
+  let choosing: { videoId: string; targets: AddTarget[] } | null = null;
 
   // What the last drawing made clickable, and the cover picture that is on screen.
   let hits: Hit[] = [];
@@ -183,9 +199,16 @@ export async function runTui({ port, t, paint, mouse, art }: TuiOptions): Promis
 
   /** Keeps the keyboard on something that is on screen: on a narrow terminal the lyrics take the lists' place. */
   function settleFocus(cols: number): void {
+    const order = focusOrder(cols);
+    if (!order.includes(model.focus)) model.focus = order[0];
+  }
+
+  /** What the keyboard can be on, in the order tab goes through it: only what is on screen. */
+  function focusOrder(cols: number): Focus[] {
+    // Search results, or an open page, take the place of the two lists.
+    const lists: Focus[] = model.results !== null || model.searching ? ['results'] : model.page ? ['page'] : ['queue', 'playlists'];
     const placement = lyricsPlacement(model, cols);
-    if (placement === 'stacked') model.focus = 'lyrics';
-    else if (!placement && model.focus === 'lyrics') model.focus = model.results !== null || model.searching ? 'results' : 'queue';
+    return placement === 'stacked' ? ['lyrics'] : placement === 'side' ? [...lists, 'lyrics'] : lists;
   }
 
   /** Fetches the current song's cover when the song changes; draws again once it is here. */
@@ -265,8 +288,9 @@ export async function runTui({ port, t, paint, mouse, art }: TuiOptions): Promis
       queue: upcoming(model.session.player).length,
       playlists: model.playlists.length,
       results: model.results?.length ?? 0,
+      page: model.page?.entries.length ?? 0,
     };
-    for (const key of ['queue', 'playlists', 'results'] as const) {
+    for (const key of ['queue', 'playlists', 'results', 'page'] as const) {
       model.cursor[key] = Math.max(0, Math.min(sizes[key] - 1, model.cursor[key]));
     }
     // How far the lyrics scroll depends on the screen; the layout holds that end.
@@ -277,7 +301,136 @@ export async function runTui({ port, t, paint, mouse, art }: TuiOptions): Promis
   function rebuild(): void {
     model.playlists = entriesFor(playlists, openLists, songs, t);
     model.results = found ? entriesFor(found, openLists, songs, t) : null;
+    const top = pageStack[pageStack.length - 1];
+    model.page = top
+      ? {
+          // The way here: Browse › Home › an album.
+          title: pageStack.map((page) => page.name).join(' › '),
+          entries: top.id === 'browse' ? browseEntries(t) : top.page ? pageEntries(top.page, openLists, songs, t) : [],
+          status: top.status,
+          error: top.error,
+        }
+      : null;
     clampCursors();
+    skipShelf(1);
+  }
+
+  // ---------------------------------------------------------------- pages
+
+  /** The selected line of a page is never the title of a shelf: go on to the next line that is not. */
+  function skipShelf(direction: 1 | -1): void {
+    const entries = model.page?.entries ?? [];
+    let at = model.cursor.page;
+    while (entries[at]?.kind === 'shelf' && entries[at + direction]) at += direction;
+    while (entries[at]?.kind === 'shelf' && entries[at - direction]) at -= direction;
+    model.cursor.page = at;
+  }
+
+  async function loadPage(entry: OpenPage): Promise<void> {
+    entry.status = 'loading';
+    rebuild();
+    draw();
+    try {
+      entry.page = await musicPage(link, entry.id);
+      entry.status = 'ready';
+      if (entry.page.title) entry.name = entry.page.title;
+    } catch (error) {
+      entry.status = 'error';
+      entry.error = errorText((error as Error).message, t);
+    }
+    rebuild();
+    draw();
+  }
+
+  /** Opens a page inside the one that is open (or Browse itself, with nothing to fetch). */
+  function openPage(id: string, name: string): void {
+    const top = pageStack[pageStack.length - 1];
+    if (top) top.cursor = model.cursor.page;
+    const entry: OpenPage = { id, name, status: id === 'browse' ? 'ready' : 'loading', page: null, error: '', cursor: 0 };
+    pageStack.push(entry);
+    model.cursor.page = 0;
+    model.focus = 'page';
+    rebuild();
+    if (id !== 'browse') void loadPage(entry);
+  }
+
+  /** Back one page; from the first one, back to the lists. */
+  function closePage(): void {
+    pageStack.pop();
+    model.cursor.page = pageStack[pageStack.length - 1]?.cursor ?? 0;
+    rebuild();
+  }
+
+  /** The song a key such as A or o is about: the selected one, or else the one that is playing. */
+  function selectedSong(): { videoId: string; title: string } | null {
+    const player = model.session.player;
+    if (model.focus === 'queue') {
+      const item = upcoming(player)[model.cursor.queue];
+      if (item) return { videoId: item.videoId, title: item.title };
+    }
+    const entry = currentEntry();
+    if (entry?.videoId) return { videoId: entry.videoId, title: entry.title };
+    return player?.track ? { videoId: player.track.videoId, title: player.track.title } : null;
+  }
+
+  /** o and O: the album or the artist of that song, opened as a page. */
+  async function goTo(kind: 'album' | 'artist'): Promise<void> {
+    const song = selectedSong();
+    if (!song) return;
+    try {
+      const links = await songLinks(link, song.videoId);
+      const pageId = kind === 'album' ? links.albumId : links.artistId;
+      if (!pageId) return notify(kind === 'album' ? t('This song is not on an album YouTube Music knows.') : t('YouTube Music has no artist page for this song.'));
+      if (pageStack.length === 0) openPage('browse', t('Browse'));
+      openPage(pageId, kind === 'album' ? t('Album') : t('Artist'));
+      draw();
+    } catch (error) {
+      notify(errorText((error as Error).message, t));
+    }
+  }
+
+  // ------------------------------------------------- adding to a playlist
+
+  /** A: asks which playlist (the ones YouTube Music offers for the song). */
+  async function askPlaylist(): Promise<void> {
+    const song = selectedSong();
+    if (!song) return;
+    model.chooser = { title: t('Add "{0}" to a playlist', song.title), choices: [], cursor: 0, loading: true };
+    choosing = { videoId: song.videoId, targets: [] };
+    const asked = choosing;
+    draw();
+    try {
+      const targets = await addTargets(link, song.videoId);
+      if (choosing !== asked || !model.chooser) return; // cancelled meanwhile
+      asked.targets = targets;
+      model.chooser = { ...model.chooser, loading: false, choices: targets.map((target) => ({ title: target.title, detail: target.subtitle })) };
+    } catch (error) {
+      if (choosing !== asked) return;
+      closeChooser();
+      notify(errorText((error as Error).message, t));
+    }
+    draw();
+  }
+
+  function closeChooser(): void {
+    choosing = null;
+    model.chooser = null;
+  }
+
+  /** Enter in the chooser: adds the song to that playlist. Only ever adds. */
+  async function choose(index: number): Promise<void> {
+    const asked = choosing;
+    const target = asked?.targets[index];
+    if (!asked || !target) return;
+    closeChooser();
+    draw();
+    try {
+      const result = await addToPlaylist(link, asked.videoId, target.id);
+      notify(result.added ? t('Added to {0}', target.title) : result.duplicate ? t('Already in {0}; nothing was added', target.title) : errorText('playlist_add_failed', t));
+      if (result.added) void loadPlaylists();
+    } catch (error) {
+      notify(errorText((error as Error).message, t));
+    }
   }
 
   async function loadPlaylists(): Promise<void> {
@@ -399,19 +552,21 @@ export async function runTui({ port, t, paint, mouse, art }: TuiOptions): Promis
   function move(delta: number): void {
     model.cursor[model.focus] += delta;
     clampCursors();
+    if (model.focus === 'page') skipShelf(delta < 0 ? -1 : 1);
   }
 
   /** How many lines of the list in use are on screen: what Page Up and Page Down move by. */
   function pageSize(): number {
     if (model.focus === 'lyrics') return Math.max(1, lyricsRoom - 1);
-    const heights = listHeights(stdout.rows || 24, model.results !== null, model.filters.length > 0, upcoming(model.session.player).length, model.playlists.length);
-    return Math.max(1, heights[model.focus]);
+    const heights = listHeights(stdout.rows || 24, model.results !== null || !!model.page, model.filters.length > 0, upcoming(model.session.player).length, model.playlists.length);
+    return Math.max(1, model.focus === 'page' ? heights.results : heights[model.focus]);
   }
 
   /** The playlist or result line the cursor is on (not for the queue). */
   function currentEntry(): Entry | undefined {
     if (model.focus === 'results') return model.results?.[model.cursor.results];
     if (model.focus === 'playlists') return model.playlists[model.cursor.playlists];
+    if (model.focus === 'page') return model.page?.entries[model.cursor.page];
     return undefined;
   }
 
@@ -427,8 +582,10 @@ export async function runTui({ port, t, paint, mouse, art }: TuiOptions): Promis
     const entry = currentEntry();
     if (!entry) return;
     if (entry.kind === 'list' && entry.playlistId) toggleList(entry.playlistId);
+    else if (entry.pageId && (entry.kind === 'album' || entry.kind === 'artist' || entry.kind === 'place')) openPage(entry.pageId, entry.title);
     else if (entry.kind === 'album' && entry.playlistId) run('playVideo', { playlistId: entry.playlistId });
-    else if (entry.kind === 'song' && entry.videoId) run('playVideo', { videoId: entry.videoId });
+    // A song of an album is played inside the album; any other song by itself.
+    else if (entry.kind === 'song' && entry.videoId) run('playVideo', entry.playlistId ? { videoId: entry.videoId, playlistId: entry.playlistId } : { videoId: entry.videoId });
     else if (entry.kind === 'track' && entry.videoId) run('playVideo', { videoId: entry.videoId, playlistId: entry.playlistId });
   }
 
@@ -508,7 +665,32 @@ export async function runTui({ port, t, paint, mouse, art }: TuiOptions): Promis
         if (entry?.playlistId) run('playVideo', { playlistId: entry.playlistId });
         break;
       }
+      case 'autoplay':
+        if (typeof player.autoplay === 'boolean') run('setAutoplay', { enabled: !player.autoplay });
+        break;
+      case 'clearQueue':
+        run('queueClear');
+        break;
+      case 'back':
+        closePage();
+        break;
+      case 'choose':
+        void choose(action.index);
+        break;
     }
+  }
+
+  /** Keys while "add to which playlist?" is open: only choosing and cancelling. */
+  function onChooserKey(name: string): void {
+    const chooser = model.chooser;
+    if (!chooser) return;
+    const last = Math.max(0, chooser.choices.length - 1);
+    if (name === 'escape') closeChooser();
+    else if (name === 'up' || name === 'k') chooser.cursor = Math.max(0, chooser.cursor - 1);
+    else if (name === 'down' || name === 'j') chooser.cursor = Math.min(last, chooser.cursor + 1);
+    else if (name === 'home') chooser.cursor = 0;
+    else if (name === 'end') chooser.cursor = last;
+    else if (name === 'enter') void choose(chooser.cursor);
   }
 
   function onMouse(key: { mouse: 'press' | 'wheelUp' | 'wheelDown'; row: number; col: number }): void {
@@ -516,6 +698,8 @@ export async function runTui({ port, t, paint, mouse, art }: TuiOptions): Promis
     if (key.mouse === 'press') {
       const action = actionAt(hits, key.row, key.col);
       if (action) perform(action);
+    } else if (model.chooser) {
+      model.chooser.cursor = Math.max(0, Math.min(model.chooser.choices.length - 1, model.chooser.cursor + (key.mouse === 'wheelUp' ? -3 : 3)));
     } else {
       // The wheel moves through the list (or the lyrics) under the pointer, or the one in use.
       const under = hits.find((entry) => entry.row === key.row && key.col >= entry.from && key.col < entry.to && (entry.action.type === 'row' || entry.action.type === 'focus'));
@@ -548,6 +732,11 @@ export async function runTui({ port, t, paint, mouse, art }: TuiOptions): Promis
     }
     if (model.help) {
       if (name === 'escape' || name === '?' || name === 'enter') model.help = false;
+      draw();
+      return;
+    }
+    if (model.chooser) {
+      onChooserKey(name);
       draw();
       return;
     }
@@ -616,18 +805,19 @@ export async function runTui({ port, t, paint, mouse, art }: TuiOptions): Promis
           // Not being able to remember it is no reason to stop.
         }
         break;
-      case 'g':
+      case 'g': {
+        const top = pageStack[pageStack.length - 1];
+        if (top && top.id !== 'browse') void loadPage(top);
         lyricsFor = '';
         songs.clear();
         for (const id of openLists) void loadSongs(id);
         void loadPlaylists();
         break;
+      }
       case 'tab':
       case 'backtab': {
         // Through what is on screen: the lists, and the lyrics when they have a column of their own.
-        const lists: Focus[] = model.results !== null || model.searching ? ['results'] : ['queue', 'playlists'];
-        const placement = lyricsPlacement(model, stdout.columns || 80);
-        const order: Focus[] = placement === 'stacked' ? ['lyrics'] : placement === 'side' ? [...lists, 'lyrics'] : lists;
+        const order = focusOrder(stdout.columns || 80);
         const at = Math.max(0, order.indexOf(model.focus));
         model.focus = order[(at + (name === 'tab' ? 1 : order.length - 1)) % order.length];
         break;
@@ -684,7 +874,36 @@ export async function runTui({ port, t, paint, mouse, art }: TuiOptions): Promis
         break;
       }
       case 'escape':
-        closeSearch();
+        // First out of the search; with none open, back one page.
+        if (model.results !== null || model.searching) closeSearch();
+        else if (model.page) closePage();
+        break;
+      case 'backspace':
+        if (model.focus === 'page') closePage();
+        break;
+      case 'b':
+        // Browse: opens it, or closes whatever page is open.
+        if (pageStack.length > 0) {
+          pageStack.length = 0;
+          rebuild();
+        } else {
+          openPage('browse', t('Browse'));
+        }
+        break;
+      case 'A':
+        void askPlaylist();
+        break;
+      case 'o':
+        void goTo('album');
+        break;
+      case 'O':
+        void goTo('artist');
+        break;
+      case 't':
+        if (typeof player.autoplay === 'boolean') run('setAutoplay', { enabled: !player.autoplay });
+        break;
+      case 'C':
+        run('queueClear');
         break;
       default:
         return;
