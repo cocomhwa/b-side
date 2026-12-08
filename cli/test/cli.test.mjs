@@ -135,8 +135,36 @@ const controls = (message, chrome) => {
   if (message.name === 'setVolume') chrome.state = { ...s, volume: message.args.volume };
   if (message.name === 'seek') chrome.state = { ...s, positionSec: message.args.positionSec };
   if (message.name === 'playVideo') chrome.state = { ...s, track: song(message.args.videoId || 'fromlist', 'Found Song', 'Some Singer') };
-  if (message.name === 'search') {
-    return { data: [{ videoId: 'srch_1', title: 'Found Song', subtitle: 'Song • Some Singer • 3:10' }, { videoId: 'bad id!', title: 'Dropped', subtitle: '' }, { videoId: 'srch_2', title: '찾은 노래', subtitle: '노래 • 가수' }] };
+  if (message.name === 'find') {
+    const songs = [
+      { videoId: 'srch_1', title: 'Found Song', subtitle: 'Song • Some Singer • 3:10' },
+      { videoId: 'bad id!', title: 'Dropped', subtitle: '' },
+      { videoId: 'srch_2', title: '찾은 노래', subtitle: '노래 • 가수' },
+    ];
+    const lists = [
+      { videoId: null, playlistId: 'PLfound', browsable: true, title: 'Found Playlist', subtitle: 'Playlist • Someone' },
+      { videoId: null, playlistId: 'OLAK5album', browsable: false, title: 'Found Album', subtitle: 'Album • Some Band' },
+    ];
+    const filters = [
+      { label: 'Songs', params: 'filt_songs', selected: false },
+      { label: 'Albums', params: 'filt_albums', selected: false },
+      { label: 'Community playlists', params: 'filt_lists', selected: false },
+      { label: 'Broken', params: 'has spaces & more', selected: false },
+    ];
+    const items = message.args.params === 'filt_songs' ? songs : message.args.params ? lists : [...songs, ...lists];
+    return { data: { items, filters } };
+  }
+  if (message.name === 'getPlaylistTracks') {
+    return {
+      data: {
+        hasMore: true,
+        tracks: [
+          { videoId: 'trk_1', title: 'First Track', artist: 'Band One', duration: '3:01' },
+          { videoId: 'no good', title: 'Dropped track', artist: '', duration: '' },
+          { videoId: 'trk_2', title: '두 번째 곡', artist: '밴드 둘', duration: '4:10' },
+        ],
+      },
+    };
   }
   if (message.name === 'getPlaylists') return { data: [{ id: 'PLabc', title: 'Lo-fi for Coding', subtitle: '42 songs' }] };
   if (message.name === 'queueRemove') return { ok: false, error: 'invalid_queue_index' };
@@ -208,41 +236,110 @@ await step('queue lists what comes next and jump plays from it', async () => {
   assert.match(outside.stderr, /1 to 2/);
 });
 
-await step('search remembers its list, and play/add use it; malformed ids never reach the player', async () => {
+await step('search finds songs, playlists and albums; play and add use the remembered list', async () => {
   const search = await bside(['search', 'found', 'song'], { dir });
-  assert.deepEqual(chrome.commands.at(-1), { name: 'search', args: { query: 'found song' } });
+  assert.deepEqual(chrome.commands.at(-1), { name: 'find', args: { query: 'found song', params: null } });
   const lines = search.stdout.trim().split('\n');
   assert.match(lines[0], /^1\s+Found Song\s+Song • Some Singer • 3:10$/);
   assert.match(lines[1], /^2\s+찾은 노래/);
+  assert.match(lines[2], /^3\s+Found Playlist\s+Playlist • Someone$/);
+  assert.match(lines[3], /^4\s+Found Album/);
   assert.ok(!search.stdout.includes('Dropped'));
+  assert.match(search.stdout, /Narrow it down with --filter and one of: Songs, Albums, Community playlists\n/, 'the real filters should be offered; the malformed one dropped');
+
   await bside(['play', '2'], { dir });
   assert.deepEqual(chrome.commands.at(-1), { name: 'playVideo', args: { videoId: 'srch_2' } });
+  await bside(['play', '4'], { dir });
+  assert.deepEqual(chrome.commands.at(-1), { name: 'playVideo', args: { playlistId: 'OLAK5album' } }, 'an album plays as a list');
   const added = await bside(['add', '1'], { dir });
   assert.deepEqual(chrome.commands.at(-1), { name: 'queueAdd', args: { videoId: 'srch_1', where: 'next' } });
   assert.match(added.stdout, /Playing next: Found Song/);
+  const before = chrome.commands.length;
+  const notASong = await bside(['add', '3'], { dir });
+  assert.equal(notASong.code, 2);
+  assert.match(notASong.stderr, /Only a song can be added/);
+  assert.equal(chrome.commands.length, before);
 
   // Someone edits the cache by hand: the entry is ignored, not sent.
   const cache = join(dir, 'cache.json');
   const edited = JSON.parse(readFileSync(cache, 'utf8'));
-  edited.search = [{ videoId: 'x"; rm -rf ~', title: '\u001b[2Jevil', subtitle: '' }];
+  edited.search = [{ videoId: 'x"; rm -rf ~', playlistId: '../../etc', title: '\u001b[2Jevil', subtitle: '' }];
   writeFileSync(cache, JSON.stringify(edited));
-  const before = chrome.commands.length;
   const refused = await bside(['play', '1'], { dir });
   assert.equal(refused.code, 2);
   assert.equal(chrome.commands.length, before);
 });
 
-await step('playlists are listed and can be played by number', async () => {
+await step("search --filter uses YouTube Music's own filter, matched by name", async () => {
+  const songs = await bside(['search', '--filter', 'songs', 'found'], { dir });
+  assert.deepEqual(chrome.commands.slice(-2), [
+    { name: 'find', args: { query: 'found', params: null } },
+    { name: 'find', args: { query: 'found', params: 'filt_songs' } },
+  ]);
+  assert.equal(songs.stdout.trim().split('\n').filter((line) => /^\d/.test(line)).length, 2);
+  assert.ok(!songs.stdout.includes('Found Playlist'));
+  const partial = await bside(['search', 'found', '--filter=community'], { dir });
+  assert.equal(chrome.commands.at(-1).args.params, 'filt_lists');
+  assert.match(partial.stdout, /^1\s+Found Playlist/);
+  const json = JSON.parse((await bside(['search', 'found', '--json'], { dir })).stdout);
+  assert.deepEqual(json.filters, ['Songs', 'Albums', 'Community playlists']);
+  assert.deepEqual(json.results.map((r) => r.videoId || r.playlistId), ['srch_1', 'srch_2', 'PLfound', 'OLAK5album']);
+
+  const before = chrome.commands.length;
+  const unknown = await bside(['search', '--filter', 'podcasts', 'found'], { dir });
+  assert.equal(unknown.code, 2);
+  assert.match(unknown.stderr, /There is no filter "podcasts"\. YouTube Music offers: Songs, Albums, Community playlists/);
+  assert.equal(chrome.commands.length, before + 1, 'only the unfiltered search may have run');
+  const broken = await bside(['search', '--filter', 'broken', 'found'], { dir });
+  assert.equal(broken.code, 2, 'a filter whose value is malformed must not be usable');
+});
+
+await step('playlists are listed; a playlist shows its songs, plays whole, or plays one song inside it', async () => {
   const list = await bside(['playlists'], { dir });
   assert.match(list.stdout, /^1\s+Liked Music\n2\s+Lo-fi for Coding\s+42 songs\n$/);
-  await bside(['playlist', '2'], { dir });
+
+  const songs = await bside(['playlist', '2'], { dir });
+  assert.deepEqual(chrome.commands.at(-1), { name: 'getPlaylistTracks', args: { playlistId: 'PLabc' } }, 'listing must not start playback');
+  const lines = songs.stdout.trim().split('\n');
+  assert.equal(lines[0], 'Lo-fi for Coding');
+  assert.match(lines[1], /^1\s+First Track\s+Band One\s+3:01$/);
+  assert.match(lines[2], /^2\s+두 번째 곡\s+밴드 둘\s+4:10$/);
+  assert.ok(!songs.stdout.includes('Dropped track'));
+  assert.match(songs.stdout, /Only the first 2 songs are shown/);
+  assert.match(songs.stdout, /bside playlist 2 play/);
+
+  await bside(['playlist', '2', 'play'], { dir });
   assert.deepEqual(chrome.commands.at(-1), { name: 'playVideo', args: { playlistId: 'PLabc' } });
+  await bside(['playlist', '2', '2'], { dir });
+  assert.deepEqual(chrome.commands.at(-1), { name: 'playVideo', args: { videoId: 'trk_2', playlistId: 'PLabc' } }, 'a song is played inside its playlist');
+  assert.equal((await bside(['playlist', '2', '9'], { dir })).code, 2);
+  assert.equal((await bside(['playlist', '2', 'shuffle'], { dir })).code, 2);
+  assert.equal((await bside(['playlist', '7'], { dir })).code, 2);
+  const json = JSON.parse((await bside(['playlist', '2', '--json'], { dir })).stdout);
+  assert.deepEqual(json.tracks.map((t) => t.videoId), ['trk_1', 'trk_2']);
+});
+
+await step('with a Chrome extension from before 0.4, search still works (songs only)', async () => {
+  chrome.stop();
+  chrome = fakeChrome(port, {
+    onCommand: (message) => {
+      if (message.name === 'find') return { ok: false, error: 'unknown_command' };
+      if (message.name === 'search') return { data: [{ videoId: 'old_1', title: 'Old Style Result', subtitle: 'Song' }] };
+      return undefined;
+    },
+  });
+  const search = await bside(['search', 'anything'], { dir });
+  assert.equal(search.code, 0, search.stderr);
+  assert.deepEqual(chrome.commands.slice(-2).map((c) => c.name), ['find', 'search']);
+  assert.match(search.stdout, /^1\s+Old Style Result\s+Song\n/);
+  assert.ok(!search.stdout.includes('--filter'), 'no filters to offer');
+  chrome.stop();
+  chrome = fakeChrome(port, { onCommand: controls });
 });
 
 await step('a hostile song title cannot send escape sequences to the terminal', async () => {
   chrome.state = makeState({ track: song('vid9', '\u001b]0;owned\u0007\u001b[2J\u001b[31mRed', 'A\u009b31mB\r\nC') });
-  chrome.socket.send(JSON.stringify({ type: 'state', state: chrome.state }));
-  await sleep(100);
+  // (The stand-in sends its current state each time a command connects.)
   for (const args of [['status'], ['status', '--format', '{title} {artist}'], ['status', '--json']]) {
     const run = await bside(args, { dir });
     assert.equal(run.code, 0);
@@ -389,9 +486,19 @@ await step('the full-screen player runs in a real terminal: draws, takes keys, a
         [(out) => visible(out).includes('▶ Semicolon Nights'), '/'],
         [(out) => visible(out).includes('Search:'), 'found\r'],
         [(out) => visible(out).includes('Found Song'), '\r'],
-        [() => chrome.commands.some((c) => c.name === 'playVideo'), '\x1b'],
-        // Wait until the lists are back: Esc and q typed together would read as Alt+q.
-        [(out) => visible(out).lastIndexOf('Up next') > visible(out).lastIndexOf('Search results'), 'q'],
+        // f: the next filter (Songs). The playlist result disappears.
+        [() => chrome.commands.some((c) => c.name === 'playVideo'), 'f'],
+        [() => chrome.commands.some((c) => c.name === 'find' && c.args.params === 'filt_songs'), '\x1b'],
+        // Back at the lists (Esc and the next key typed together would read as Alt+key): go to the playlists.
+        [(out) => visible(out).lastIndexOf('Up next') > visible(out).lastIndexOf('Search results'), '\t'],
+        [(out) => visible(out).includes('P play playlist'), 'j'],
+        // Enter on the second playlist opens it; nothing plays yet.
+        [() => true, '\r', 300],
+        [(out) => visible(out).includes('First Track'), 'j'],
+        // Enter on its first song plays that song inside the playlist; P plays the whole playlist.
+        [() => true, '\r', 300],
+        [() => chrome.commands.some((c) => c.name === 'playVideo' && c.args.videoId === 'trk_1'), 'P'],
+        [() => chrome.commands.filter((c) => c.name === 'playVideo').length >= 3, 'q'],
       ],
       { dir },
     );
@@ -405,12 +512,19 @@ await step('the full-screen player runs in a real terminal: draws, takes keys, a
   const text = visible(run.output);
   assert.ok(run.output.includes('\x1b[?1049h'), 'did not switch to the alternate screen');
   assert.ok(run.output.includes('\x1b[?1049l') && run.output.includes('\x1b[?25h'), 'did not restore the screen and cursor on exit');
-  for (const expected of ['B-Side', 'Connected', 'Midnight Commit', 'Up next', 'Playlists', 'Lo-fi for Coding', 'Search results', 'Found Song']) {
+  for (const expected of ['B-Side', 'Connected', 'Midnight Commit', 'Up next', 'Playlists', '▸ Lo-fi for Coding', '▾ Lo-fi for Coding', 'Search results', 'Found Song', '▸ Found Playlist', ' All ', ' Songs ', 'First Track', '두 번째 곡']) {
     assert.ok(text.includes(expected), `never showed: ${expected}`);
   }
   assert.deepEqual(chrome.commands.find((c) => c.name === 'next'), { name: 'next', args: null });
-  assert.deepEqual(chrome.commands.find((c) => c.name === 'search'), { name: 'search', args: { query: 'found' } });
-  assert.deepEqual(chrome.commands.find((c) => c.name === 'playVideo'), { name: 'playVideo', args: { videoId: 'srch_1' } });
+  assert.deepEqual(chrome.commands.find((c) => c.name === 'find'), { name: 'find', args: { query: 'found', params: null } });
+  const opened = chrome.commands.findIndex((c) => c.name === 'getPlaylistTracks');
+  assert.deepEqual(chrome.commands[opened], { name: 'getPlaylistTracks', args: { playlistId: 'PLabc' } });
+  assert.deepEqual(
+    chrome.commands.filter((c) => c.name === 'playVideo').map((c) => c.args),
+    [{ videoId: 'srch_1' }, { videoId: 'trk_1', playlistId: 'PLabc' }, { playlistId: 'PLabc' }],
+    'search result, then a song inside the opened playlist, then the whole playlist',
+  );
+  assert.ok(!chrome.commands.slice(0, opened + 1).some((c) => c.name === 'playVideo' && c.args.playlistId), 'opening a playlist must not play it');
 });
 
 await step('in the full-screen player, approval needs an explicit y; other keys do not approve', async () => {

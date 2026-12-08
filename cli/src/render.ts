@@ -4,22 +4,80 @@
 // it can be tested directly. Every line it returns fits in `cols` columns.
 
 import { Translate } from '../../core/i18n';
-import { PlayerState, Playlist, QueueItem, SearchResult, Session } from '../../core/protocol';
+import { PlayerState, Playlist, PlaylistTrack, QueueItem, SearchFilter, SearchResult, Session } from '../../core/protocol';
 import { clip, fit, fitRight, formatTime, Paint, stripAnsi, truncate, width } from './text';
 
 export type Focus = 'queue' | 'playlists' | 'results';
+
+/**
+ * One line of the playlists list or of the search results. An open playlist is
+ * followed by its songs, so the list is flat by the time it is drawn.
+ */
+export interface Entry {
+  /** list: a playlist that opens; album: plays only as a whole; song: a search result; track: a song inside an open playlist; note: a message. */
+  kind: 'list' | 'album' | 'song' | 'track' | 'note';
+  title: string;
+  detail: string;
+  trailing: string;
+  open?: boolean;
+  videoId?: string;
+  playlistId?: string;
+}
+
+/** The songs of a playlist that has been opened. */
+export type Songs = { status: 'loading' } | { status: 'error'; error: string } | { status: 'ready'; tracks: PlaylistTrack[]; hasMore: boolean };
+
+/** Lays out playlists (or playlist-like search results) with the songs of the open ones under them. */
+export function entriesFor(
+  items: Array<Playlist | SearchResult>,
+  open: ReadonlySet<string>,
+  songs: ReadonlyMap<string, Songs>,
+  t: Translate,
+): Entry[] {
+  const out: Entry[] = [];
+  for (const item of items) {
+    if ('videoId' in item && item.videoId) {
+      out.push({ kind: 'song', title: item.title, detail: item.subtitle, trailing: '', videoId: item.videoId });
+      continue;
+    }
+    const id = 'id' in item ? item.id : item.playlistId;
+    if (!id) continue;
+    if ('browsable' in item && !item.browsable) {
+      out.push({ kind: 'album', title: item.title, detail: item.subtitle, trailing: '', playlistId: id });
+      continue;
+    }
+    const isOpen = open.has(id);
+    out.push({ kind: 'list', title: item.title, detail: item.subtitle ?? '', trailing: '', open: isOpen, playlistId: id });
+    if (!isOpen) continue;
+    const loaded = songs.get(id) ?? { status: 'loading' };
+    const note = (title: string): Entry => ({ kind: 'note', title, detail: '', trailing: '', playlistId: id });
+    if (loaded.status === 'loading') out.push(note(t('Loading songs…')));
+    else if (loaded.status === 'error') out.push(note(loaded.error));
+    else if (loaded.tracks.length === 0) out.push(note(t('This playlist has no songs.')));
+    else {
+      for (const track of loaded.tracks) {
+        out.push({ kind: 'track', title: track.title, detail: track.artist, trailing: track.duration, videoId: track.videoId, playlistId: id });
+      }
+      if (loaded.hasMore) out.push(note(t('Only the first {0} songs are shown. The rest are in YouTube Music.', loaded.tracks.length)));
+    }
+  }
+  return out;
+}
 
 export interface Model {
   session: Session;
   /** Position extrapolated to "now", in seconds. */
   positionSec: number;
-  playlists: Playlist[];
+  playlists: Entry[];
   playlistsLoading: boolean;
   focus: Focus;
   cursor: Record<Focus, number>;
   /** The search line while it is being typed; null when not searching. */
   typing: string | null;
-  results: SearchResult[] | null;
+  results: Entry[] | null;
+  /** The filters YouTube Music offered for the search, and the one applied (null: none). */
+  filters: SearchFilter[];
+  filterParams: string | null;
   searching: boolean;
   /** A one-line notice (an error, "Link copied", …). */
   notice: string | null;
@@ -42,10 +100,10 @@ export function upcoming(player: PlayerState | null): QueueItem[] {
 }
 
 /** How many rows of each list are visible, given the screen height. */
-export function listHeights(rows: number, showingResults: boolean): { queue: number; playlists: number; results: number } {
+export function listHeights(rows: number, showingResults: boolean, hasFilters = false): { queue: number; playlists: number; results: number } {
   // 9 lines of header and player above, 3 of notice and keys below, 2 list titles.
   const free = Math.max(4, rows - 9 - 3);
-  if (showingResults) return { queue: 0, playlists: 0, results: Math.max(2, free - 1) };
+  if (showingResults) return { queue: 0, playlists: 0, results: Math.max(2, free - 1 - (hasFilters ? 1 : 0)) };
   const body = Math.max(4, free - 3); // two titles and the gap between the lists
   const playlists = Math.max(2, Math.min(6, Math.floor(body / 3)));
   return { queue: Math.max(2, body - playlists), playlists, results: 0 };
@@ -111,11 +169,46 @@ function gate(model: Model, { cols, t, paint }: RenderOptions): string[] | null 
 }
 
 function row(selected: boolean, focused: boolean, columns: Array<[string, number, ('left' | 'right')?]>, { paint }: RenderOptions, dim = false): string {
-  const marker = selected && focused ? '▸' : ' ';
+  const marker = selected && focused ? '>' : ' ';
   const cells = columns.map(([text, size, align]) => (align === 'right' ? fitRight(text, size) : fit(text, size)));
   const line = ` ${marker} ${cells.join('  ')} `;
   if (selected && focused) return paint.inverse(line);
   return dim ? paint.dim(line) : line;
+}
+
+/** A playlist or result line: an arrow for playlists that open, songs inside them one step in. */
+function entryRow(entry: Entry, selected: boolean, focused: boolean, options: RenderOptions): string {
+  const { cols } = options;
+  const inside = entry.kind === 'track' || entry.kind === 'note';
+  const lead = (inside ? '    ' : '') + (entry.kind === 'list' ? (entry.open ? '▾ ' : '▸ ') : '  ');
+  const room = Math.max(8, cols - 6); // what `row` leaves for the cells
+  if (entry.kind === 'note') return row(selected, focused, [[lead + entry.title, room]], options, true);
+  if (cols < 60) {
+    return entry.trailing
+      ? row(selected, focused, [[lead + entry.title, room - 8], [entry.trailing, 6, 'right']], options)
+      : row(selected, focused, [[lead + entry.title, room]], options);
+  }
+  const detail = Math.min(30, Math.floor(room * 0.4));
+  return row(selected, focused, [[lead + entry.title, room - detail - 2 - 8], [entry.detail, detail], [entry.trailing, 6, 'right']], options);
+}
+
+function entryList(entries: Entry[], cursor: number, height: number, focused: boolean, options: RenderOptions): string[] {
+  const start = scrollStart(cursor, height, entries.length);
+  return entries.slice(start, start + height).map((entry, offset) => entryRow(entry, start + offset === cursor, focused, options));
+}
+
+/** The search filters on one line; the applied one (or "All") is highlighted. */
+function filterLine(model: Model, { cols, t, paint }: RenderOptions): string {
+  const chips = [{ label: t('All'), on: model.filterParams === null }, ...model.filters.map((filter) => ({ label: filter.label, on: filter.params === model.filterParams }))];
+  let line = '   ';
+  let used = 3;
+  for (const chip of chips) {
+    const text = ` ${chip.label} `;
+    if (used + width(text) + 1 > cols - 1) break;
+    line += (chip.on ? paint.inverse(text) : paint.dim(text)) + ' ';
+    used += width(text) + 1;
+  }
+  return line;
 }
 
 function listTitle(label: string, focused: boolean, { paint }: RenderOptions): string {
@@ -134,8 +227,10 @@ function help({ t, cols, paint }: RenderOptions): string[] {
     ['r', t('repeat mode')],
     ['tab', t('switch between the queue and playlists')],
     ['↑ ↓  j k', t('move in the list')],
-    ['enter', t('play the selected item')],
-    ['a', t('play the selected search result next')],
+    ['enter', t('open the selected playlist, or play the selected song')],
+    ['P', t('play the whole playlist')],
+    ['a', t('play the selected song next')],
+    ['f  F', t('next / previous search filter')],
     ['d', t('remove the selected song from the queue')],
     ['/', t('search')],
     ['g', t('reload playlists')],
@@ -187,7 +282,8 @@ export function render(model: Model, options: RenderOptions): string[] {
     lines.push('');
 
     const showingResults = model.results !== null || model.searching;
-    const heights = listHeights(rows, showingResults);
+    const hasFilters = showingResults && model.filters.length > 0;
+    const heights = listHeights(rows, showingResults, hasFilters);
     // Narrow terminals show the title and length only.
     const wide = cols >= 60;
     const titleWidth = Math.max(8, wide ? cols - 38 : cols - 14);
@@ -195,14 +291,10 @@ export function render(model: Model, options: RenderOptions): string[] {
     if (showingResults) {
       const results = model.results ?? [];
       lines.push(listTitle(t('Search results'), true, options));
+      if (hasFilters) lines.push(filterLine(model, options));
       if (model.searching) lines.push('   ' + paint.dim(t('Searching…')));
       else if (results.length === 0) lines.push('   ' + paint.dim(truncate(t('No results. Try a different search.'), cols - 4)));
-      const start = scrollStart(model.cursor.results, heights.results, results.length);
-      for (const [offset, item] of results.slice(start, start + heights.results).entries()) {
-        const index = start + offset;
-        const half = Math.max(8, Math.floor((cols - 8) / 2));
-        lines.push(row(index === model.cursor.results, true, [[item.title, half], [item.subtitle, cols - 8 - half]], options));
-      }
+      else lines.push(...entryList(results, model.cursor.results, heights.results, true, options));
     } else {
       const queue = upcoming(player);
       lines.push(listTitle(queue.length ? `${t('Up next')} (${queue.length})` : t('Up next'), model.focus === 'queue', options));
@@ -223,13 +315,7 @@ export function render(model: Model, options: RenderOptions): string[] {
       lines.push('');
       lines.push(listTitle(t('Playlists'), model.focus === 'playlists', options));
       if (model.playlists.length === 0) lines.push('   ' + paint.dim(model.playlistsLoading ? t('Loading…') : t('No playlists yet.')));
-      const from = scrollStart(model.cursor.playlists, heights.playlists, model.playlists.length);
-      for (const [offset, item] of model.playlists.slice(from, from + heights.playlists).entries()) {
-        const index = from + offset;
-        lines.push(
-          row(index === model.cursor.playlists, model.focus === 'playlists', wide ? [[item.title, titleWidth], [item.subtitle ?? '', 30]] : [[item.title, cols - 6]], options),
-        );
-      }
+      lines.push(...entryList(model.playlists, model.cursor.playlists, heights.playlists, model.focus === 'playlists', options));
     }
   }
 
@@ -249,8 +335,10 @@ export function render(model: Model, options: RenderOptions): string[] {
           ? t('y allow   n deny   q quit')
           : t('q quit   ? keys')
         : model.results !== null
-          ? t('enter play   a play next   esc close   q quit')
-          : t('space play/pause   n next   p prev   / search   tab lists   ? keys   q quit');
+          ? t('enter open/play   P play all   a play next   f filter   esc close   q quit')
+          : model.focus === 'playlists'
+            ? t('enter open/play   P play playlist   tab lists   / search   ? keys   q quit')
+            : t('space play/pause   n next   p prev   / search   tab lists   ? keys   q quit');
     footer.push(' ' + paint.dim(truncate(keys, cols - 2)));
   }
 

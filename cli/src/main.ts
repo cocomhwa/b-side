@@ -17,6 +17,7 @@ interface Flags {
   lang?: string;
   port?: string;
   format?: string;
+  filter?: string;
   json: boolean;
   color: boolean;
   help: boolean;
@@ -40,6 +41,8 @@ function parseArgs(argv: string[]): { flags: Flags; rest: string[]; unknown: str
     else if (arg.startsWith('--port=')) flags.port = arg.slice(7);
     else if (arg === '--format') flags.format = value() ?? '';
     else if (arg.startsWith('--format=')) flags.format = arg.slice(9);
+    else if (arg === '--filter') flags.filter = value() ?? '';
+    else if (arg.startsWith('--filter=')) flags.filter = arg.slice(9);
     else if (arg === '--json') flags.json = true;
     else if (arg === '--no-color') flags.color = false;
     else if (arg === '-h' || arg === '--help') flags.help = true;
@@ -63,10 +66,13 @@ function helpText(t: Translate): string {
     ['bside queue', t('List the songs that come next')],
     ['bside jump <number>', t('Play a song from that list')],
     ['bside playlists', t('List your playlists')],
-    ['bside playlist <number>', t('Play a playlist from that list')],
-    ['bside search <words>', t('Search for songs')],
+    ['bside playlist <number>', t('List the songs of a playlist from that list')],
+    ['bside playlist <number> play', t('Play that whole playlist')],
+    ['bside playlist <number> <song>', t('Play one song of it')],
+    ['bside search <words>', t('Search songs, videos, albums, playlists and artists')],
+    ['bside search --filter <name> <words>', t('Search with one of YouTube Music\'s filters')],
     ['bside play <number>', t('Play a search result')],
-    ['bside add <number>', t('Play a search result next')],
+    ['bside add <number>', t('Play a search result next (songs only)')],
     ['bside serve', t('Stay connected in the background so commands answer at once')],
     ['bside lang [auto | en | ko]', t('Show or choose the language')],
   ];
@@ -77,7 +83,7 @@ function helpText(t: Translate): string {
     ['--lang <en | ko>', t('Language for this run')],
     ['--no-color', t('No colours')],
   ];
-  const column = (rows: Array<[string, string]>) => rows.map(([left, right]) => `  ${left.padEnd(38)} ${right}`).join('\n');
+  const column = (rows: Array<[string, string]>) => rows.map(([left, right]) => `  ${left.padEnd(40)} ${right}`).join('\n');
   return [
     t('B-Side: control YouTube Music from the terminal.'),
     '',
@@ -221,7 +227,7 @@ async function main(): Promise<number> {
   }
 
   const link = createLink(port);
-  const context: CommandContext = { link, t, port, paint, json: flags.json, format: flags.format, out };
+  const context: CommandContext = { link, t, port, paint, json: flags.json, format: flags.format, filter: flags.filter, out };
   try {
     link.start();
     await runCommand(command, context, args);

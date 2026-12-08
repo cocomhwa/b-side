@@ -399,6 +399,80 @@ await step('the language can be chosen, and the change applies at once', async (
   delete settingValues.language;
 });
 
+await step('the sidebar can search with a filter and open a playlist; answers are rebuilt before they reach it', async () => {
+  bridge.ws.removeAllListeners('message');
+  bridge.ws.on('message', (raw) => {
+    const message = JSON.parse(raw.toString());
+    bridge.messages.push(message);
+    if (message.type !== 'cmd') return;
+    let data = null;
+    if (message.name === 'find') {
+      data = {
+        items: [
+          { videoId: 'song_1', title: 'A song\u001b[2J', subtitle: 'Song', thumbnail: 'javascript:alert(1)' },
+          { videoId: null, playlistId: 'PLfound', browsable: true, title: 'A playlist', subtitle: 'Playlist' },
+          { videoId: 'bad id', title: 'Dropped' },
+        ],
+        filters: [{ label: 'Songs', params: 'EgWKAQII', selected: false }, { label: 'Odd', params: 'a b&c' }],
+      };
+    }
+    if (message.name === 'getPlaylistTracks') {
+      data = { tracks: [{ videoId: 'trk_1', title: 'First', artist: 'Band', duration: '3:01' }, { videoId: '<script>', title: 'Dropped' }], hasMore: true };
+    }
+    bridge.ws.send(JSON.stringify({ type: 'result', id: message.id, ok: true, data }));
+  });
+
+  toExtension({ type: 'search', query: 'lofi', params: 'EgWKAQII', requestId: 21 });
+  const found = await waitFor(() => webviewPosts.find((m) => m.type === 'searchResults' && m.requestId === 21), 'filtered search');
+  assert.deepEqual(bridge.messages.filter((m) => m.name === 'find').at(-1).args, { query: 'lofi', params: 'EgWKAQII' });
+  assert.deepEqual(found.items.map((i) => [i.videoId, i.playlistId, i.browsable, i.title, i.thumbnail]), [
+    ['song_1', null, false, 'A song [2J', null],
+    [null, 'PLfound', true, 'A playlist', null],
+  ]);
+  assert.deepEqual(found.filters, [{ label: 'Songs', params: 'EgWKAQII', selected: false }]);
+
+  toExtension({ type: 'search', query: 'lofi', params: 'x&continuation=evil', requestId: 22 });
+  await waitFor(() => webviewPosts.find((m) => m.type === 'searchResults' && m.requestId === 22), 'search with a malformed filter');
+  assert.equal(bridge.messages.filter((m) => m.name === 'find').at(-1).args.params, null, 'a malformed filter value must not be passed on');
+
+  toExtension({ type: 'playlistTracks', playlistId: 'PLfound', requestId: 23 });
+  const songs = await waitFor(() => webviewPosts.find((m) => m.type === 'playlistTracks' && m.requestId === 23), 'playlist songs');
+  assert.deepEqual(bridge.messages.filter((m) => m.name === 'getPlaylistTracks').at(-1).args, { playlistId: 'PLfound' });
+  assert.equal(songs.playlistId, 'PLfound');
+  assert.deepEqual(songs.tracks, [{ videoId: 'trk_1', title: 'First', artist: 'Band', duration: '3:01', thumbnail: null }]);
+  assert.equal(songs.hasMore, true);
+
+  // Playing a song inside a playlist from the right-click menu keeps the playlist.
+  registered.get('bside.ctx.play')({ webviewSection: 'playlistTrack', videoId: 'trk_1', playlistId: 'PLfound' });
+  await waitFor(() => bridge.messages.find((m) => m.name === 'playVideo' && m.args.videoId === 'trk_1'), 'play in playlist');
+  assert.deepEqual(bridge.messages.filter((m) => m.name === 'playVideo').at(-1).args, { videoId: 'trk_1', playlistId: 'PLfound' });
+  await registered.get('bside.ctx.copyLink')({ webviewSection: 'playlistTrack', videoId: 'trk_1', playlistId: 'PLfound' });
+  assert.equal(clipboard, 'https://music.youtube.com/watch?v=trk_1&list=PLfound');
+  await registered.get('bside.ctx.copyLink')({ webviewSection: 'queueItem', videoId: 'abc123', index: 0 });
+  assert.equal(clipboard, 'https://music.youtube.com/watch?v=abc123');
+
+  // A Chrome extension from before 0.4 does not know `find`: the old search is used.
+  bridge.ws.removeAllListeners('message');
+  bridge.ws.on('message', (raw) => {
+    const message = JSON.parse(raw.toString());
+    bridge.messages.push(message);
+    if (message.type !== 'cmd') return;
+    if (message.name === 'find') bridge.ws.send(JSON.stringify({ type: 'result', id: message.id, ok: false, error: 'unknown_command' }));
+    else bridge.ws.send(JSON.stringify({ type: 'result', id: message.id, ok: true, data: message.name === 'search' ? [{ videoId: 'old_1', title: 'Old', subtitle: '' }] : null }));
+  });
+  toExtension({ type: 'search', query: 'lofi', params: null, requestId: 24 });
+  const old = await waitFor(() => webviewPosts.find((m) => m.type === 'searchResults' && m.requestId === 24), 'old-style search');
+  assert.deepEqual(old.items.map((i) => i.videoId), ['old_1']);
+  assert.deepEqual(old.filters, []);
+
+  bridge.ws.removeAllListeners('message');
+  bridge.ws.on('message', (raw) => {
+    const message = JSON.parse(raw.toString());
+    bridge.messages.push(message);
+    if (message.type === 'cmd') bridge.ws.send(JSON.stringify({ type: 'result', id: message.id, ok: true, data: null }));
+  });
+});
+
 await step('search results come back to the sidebar', async () => {
   toExtension({ type: 'search', query: 'hello', requestId: 7 });
   const reply = await waitFor(() => webviewPosts.find((m) => m.type === 'searchResults' && m.requestId === 7), 'search reply');

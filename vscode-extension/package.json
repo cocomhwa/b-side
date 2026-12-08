@@ -2,7 +2,7 @@
   "name": "b-side",
   "displayName": "B-Side",
   "description": "%description%",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "publisher": "cocomhwa",
   "private": true,
   "license": "GPL-3.0-only",
@@ -195,17 +195,17 @@
       "webview/context": [
         {
           "command": "bside.ctx.play",
-          "when": "webviewId == 'bside.player' && webviewSection =~ /^(queueItem|automixItem|searchItem|playlist)$/",
+          "when": "webviewId == 'bside.player' && webviewSection =~ /^(queueItem|automixItem|searchItem|searchList|playlist|playlistTrack)$/",
           "group": "1_play@1"
         },
         {
           "command": "bside.ctx.playNext",
-          "when": "webviewId == 'bside.player' && webviewSection == 'searchItem'",
+          "when": "webviewId == 'bside.player' && webviewSection =~ /^(searchItem|playlistTrack)$/",
           "group": "1_play@2"
         },
         {
           "command": "bside.ctx.addToQueue",
-          "when": "webviewId == 'bside.player' && webviewSection == 'searchItem'",
+          "when": "webviewId == 'bside.player' && webviewSection =~ /^(searchItem|playlistTrack)$/",
           "group": "1_play@3"
         },
         {
@@ -215,7 +215,7 @@
         },
         {
           "command": "bside.ctx.copyLink",
-          "when": "webviewId == 'bside.player' && webviewSection =~ /^(queueItem|automixItem|searchItem|playlist|now)$/",
+          "when": "webviewId == 'bside.player' && webviewSection =~ /^(queueItem|automixItem|searchItem|searchList|playlist|playlistTrack|now)$/",
           "group": "3_share@1"
         }
       ],

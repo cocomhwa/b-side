@@ -183,19 +183,32 @@
             if (stateName === 'search') push({ type: 'focusSearch' });
           }
           if (message.type === 'search') {
-            push({
-              type: 'searchResults',
-              requestId: message.requestId,
-              items: korean
-                ? [
-                    { videoId: 's1', title: '검색된 노래', subtitle: '노래 • 어떤 가수 • 3:10', thumbnail: art('#993556') },
-                    { videoId: 's2', title: '또 다른 노래', subtitle: '동영상 • 다른 가수 • 4:05', thumbnail: art('#185FA5') },
-                  ]
-                : [
-                    { videoId: 's1', title: 'A Song You Searched For', subtitle: 'Song • Some Singer • 3:10', thumbnail: art('#993556') },
-                    { videoId: 's2', title: 'Another Song', subtitle: 'Video • Another Singer • 4:05', thumbnail: art('#185FA5') },
-                  ],
-            });
+            const filters = (korean ? ['노래', '동영상', '앨범', '아티스트', '커뮤니티 재생목록'] : ['Songs', 'Videos', 'Albums', 'Artists', 'Community playlists']).map((label, index) => ({ label, params: 'filter' + index, selected: false }));
+            const songs = korean
+              ? [
+                  { videoId: 's1', playlistId: null, browsable: false, title: '검색된 노래 (feat. 아주 긴 이름을 가진 피처링 아티스트와 친구들)', subtitle: '노래 • 어떤 가수 • 3:10', thumbnail: art('#993556') },
+                  { videoId: 's2', playlistId: null, browsable: false, title: '또 다른 노래', subtitle: '동영상 • 다른 가수 • 4:05', thumbnail: art('#185FA5') },
+                ]
+              : [
+                  { videoId: 's1', playlistId: null, browsable: false, title: 'A Song You Searched For (feat. A Guest Artist With A Very Long Name)', subtitle: 'Song • Some Singer • 3:10', thumbnail: art('#993556') },
+                  { videoId: 's2', playlistId: null, browsable: false, title: 'Another Song', subtitle: 'Video • Another Singer • 4:05', thumbnail: art('#185FA5') },
+                ];
+            const lists = korean
+              ? [
+                  { videoId: null, playlistId: 'PLfound', browsable: true, title: '집중할 때 듣는 재생목록', subtitle: '재생목록 • 누군가 • 곡 30개', thumbnail: art('#0F6E56') },
+                  { videoId: null, playlistId: 'OLAK5album', browsable: false, title: '야간 작업', subtitle: '앨범 • 파란 고양이 밴드 • 2025', thumbnail: art('#7F77DD') },
+                ]
+              : [
+                  { videoId: null, playlistId: 'PLfound', browsable: true, title: 'A Playlist for Focus', subtitle: 'Playlist • Someone • 30 songs', thumbnail: art('#0F6E56') },
+                  { videoId: null, playlistId: 'OLAK5album', browsable: false, title: 'Night Shift', subtitle: 'Album • The Blue Cats • 2025', thumbnail: art('#7F77DD') },
+                ];
+            // No filter: everything. "Songs" (filter0) and "Videos" (filter1): songs only. Otherwise lists only.
+            const items = !message.params ? [...songs, ...lists] : ['filter0', 'filter1'].includes(message.params) ? songs : lists;
+            setTimeout(() => push({ type: 'searchResults', requestId: message.requestId, items, filters }), 150);
+          }
+          if (message.type === 'playlistTracks') {
+            const tracks = songs.slice(1, 6).map(([title, artist, duration, color], index) => ({ videoId: message.playlistId + '-' + index, title, artist, duration, thumbnail: art(color) }));
+            setTimeout(() => push({ type: 'playlistTracks', requestId: message.requestId, playlistId: message.playlistId, tracks: message.playlistId === 'PL2' ? [] : tracks, hasMore: message.playlistId === 'LM' }), 200);
           }
         },
       });

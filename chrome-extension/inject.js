@@ -589,30 +589,111 @@
     return list.filter((p) => p.id && !seen.has(p.id) && seen.add(p.id));
   }
 
-  async function search(query) {
-    const data = await innertube('search', { query: String(query) });
-    const out = [];
+  function listItemVideoId(r) {
+    return (
+      safe(() => r.playlistItemData.videoId) ||
+      safe(
+        () =>
+          r.overlay.musicItemThumbnailOverlayRenderer.content.musicPlayButtonRenderer.playNavigationEndpoint
+            .watchEndpoint.videoId,
+      )
+    );
+  }
+
+  function listItemColumns(r) {
+    return (r.flexColumns || []).map((c) => text(safe(() => c.musicResponsiveListItemFlexColumnRenderer.text)));
+  }
+
+  function listItemThumb(r) {
+    return pickThumb(safe(() => r.thumbnail.musicThumbnailRenderer.thumbnail.thumbnails), 96);
+  }
+
+  /**
+   * Searches, optionally with one of YouTube Music's own filters.
+   *
+   * `params` is the opaque filter value YouTube Music itself puts on a filter
+   * chip. The filters offered for this search (their label in the user's
+   * language, and that value) are read from the response and returned, so the
+   * list is always the one YouTube Music really has.
+   *
+   * Results are songs and videos (`videoId`) and things that play as a list:
+   * albums, playlists, artists (`playlistId`).
+   */
+  async function find(query, params) {
+    const body = { query: String(query) };
+    if (typeof params === 'string' && params) body.params = params;
+    const data = await innertube('search', body);
+
+    const filters = [];
+    const seenFilters = new Set();
+    for (const chip of deepFind(data, 'chipCloudChipRenderer', 30)) {
+      const value = safe(() => chip.navigationEndpoint.searchEndpoint.params);
+      const label = text(chip.text);
+      if (typeof value !== 'string' || !value || !label || seenFilters.has(value)) continue;
+      seenFilters.add(value);
+      filters.push({ label, params: value, selected: !!chip.isSelected });
+    }
+
+    const items = [];
     const seen = new Set();
     for (const r of deepFind(data, 'musicResponsiveListItemRenderer', 200)) {
-      const videoId =
-        safe(() => r.playlistItemData.videoId) ||
-        safe(
-          () =>
-            r.overlay.musicItemThumbnailOverlayRenderer.content.musicPlayButtonRenderer.playNavigationEndpoint
-              .watchEndpoint.videoId,
-        );
-      if (!videoId || seen.has(videoId)) continue;
-      seen.add(videoId);
-      const columns = (r.flexColumns || []).map((c) => text(safe(() => c.musicResponsiveListItemFlexColumnRenderer.text)));
-      out.push({
+      const videoId = listItemVideoId(r) || null;
+      const play = safe(() => r.overlay.musicItemThumbnailOverlayRenderer.content.musicPlayButtonRenderer.playNavigationEndpoint);
+      const browseId = safe(() => r.navigationEndpoint.browseEndpoint.browseId);
+      let playlistId = null;
+      if (!videoId) {
+        playlistId =
+          safe(() => play.watchPlaylistEndpoint.playlistId) ||
+          safe(() => play.watchEndpoint.playlistId) ||
+          (typeof browseId === 'string' && browseId.startsWith('VL') ? browseId.slice(2) : null);
+      }
+      const key = videoId || playlistId;
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      const columns = listItemColumns(r);
+      items.push({
         videoId,
+        playlistId,
+        // A playlist's songs can be listed; an album's or artist's "play" list cannot be browsed this way.
+        browsable: !videoId && typeof browseId === 'string' && browseId.startsWith('VL'),
         title: columns[0] || '',
         subtitle: columns.slice(1).filter(Boolean).join(' • '),
-        thumbnail: pickThumb(safe(() => r.thumbnail.musicThumbnailRenderer.thumbnail.thumbnails), 96),
+        thumbnail: listItemThumb(r),
       });
-      if (out.length >= 30) break;
+      if (items.length >= 40) break;
     }
-    return out;
+    return { items, filters };
+  }
+
+  /** The older, songs-only answer; kept so an older B-Side can still search. */
+  async function search(query) {
+    const found = await find(query, null);
+    return found.items
+      .filter((item) => item.videoId)
+      .slice(0, 30)
+      .map(({ videoId, title, subtitle, thumbnail }) => ({ videoId, title, subtitle, thumbnail }));
+  }
+
+  /** The songs of a playlist (the first page YouTube Music returns, about a hundred). */
+  async function getPlaylistTracks(playlistId) {
+    const data = await innertube('browse', { browseId: 'VL' + playlistId });
+    const tracks = [];
+    for (const r of deepFind(data, 'musicResponsiveListItemRenderer', 300)) {
+      const videoId = listItemVideoId(r);
+      if (!videoId) continue; // unavailable songs have no id
+      const columns = listItemColumns(r);
+      tracks.push({
+        videoId,
+        title: columns[0] || '',
+        artist: columns[1] || '',
+        duration: text(safe(() => r.fixedColumns[0].musicResponsiveListItemFixedColumnRenderer.text)),
+        thumbnail: listItemThumb(r),
+      });
+      if (tracks.length >= 200) break;
+    }
+    const hasMore =
+      deepFind(data, 'continuationItemRenderer', 1).length > 0 || deepFind(data, 'nextContinuationData', 1).length > 0;
+    return { tracks, hasMore };
   }
 
   // ------------------------------------------------------ command table
@@ -731,6 +812,12 @@
       case 'search':
         if (typeof a.query !== 'string' || !a.query.trim()) return [];
         return search(a.query.trim());
+      case 'find':
+        if (typeof a.query !== 'string' || !a.query.trim()) return { items: [], filters: [] };
+        return find(a.query.trim(), a.params);
+      case 'getPlaylistTracks':
+        if (typeof a.playlistId !== 'string' || !/^[A-Za-z0-9_-]{2,128}$/.test(a.playlistId)) throw new Error('nothing_to_play');
+        return getPlaylistTracks(a.playlistId);
       default:
         throw new Error('unknown_command');
     }

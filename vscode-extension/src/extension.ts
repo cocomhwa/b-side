@@ -1,7 +1,8 @@
 import * as vscode from 'vscode';
 import { editorLanguage, errorText, languageChoice, LanguageChoice, t, uiLanguage } from './i18n';
 import { Link } from '../../core/link';
-import { toPlaylists, toSearchResults } from '../../core/parse';
+import { findMusic, playlistTracks } from '../../core/library';
+import { toPlaylists } from '../../core/parse';
 import { openMusicApp } from './launcher';
 import { Playlist, Session } from '../../core/protocol';
 import { ensureToken, readToken, resetToken, watchToken } from '../../core/token';
@@ -94,10 +95,18 @@ export function activate(context: vscode.ExtensionContext): void {
     queuePreviewCount: () => settings().get('queuePreviewCount', 5),
     port: () => settings().get('port', 47821),
     command: run,
-    search: async (query) => {
-      if (!link) return [];
+    search: async (query, params) => {
+      if (!link) return { items: [], filters: [] };
       try {
-        return toSearchResults(await link.send('search', { query }));
+        return await findMusic(link, query, params);
+      } catch (error) {
+        throw new Error(errorText((error as Error).message));
+      }
+    },
+    playlistTracks: async (playlistId) => {
+      if (!link) return { tracks: [], hasMore: false };
+      try {
+        return await playlistTracks(link, playlistId);
       } catch (error) {
         throw new Error(errorText((error as Error).message));
       }
@@ -217,9 +226,15 @@ export function activate(context: vscode.ExtensionContext): void {
     },
     'bside.ctx.play': (arg) => {
       if (!arg) return;
-      if (arg.webviewSection === 'playlist' && arg.playlistId) run('playVideo', { playlistId: arg.playlistId });
-      else if (arg.webviewSection === 'searchItem' && arg.videoId) run('playVideo', { videoId: arg.videoId });
-      else if (typeof arg.index === 'number') run('playQueueIndex', { index: arg.index });
+      const inQueue = arg.webviewSection === 'queueItem' || arg.webviewSection === 'automixItem';
+      if (inQueue) {
+        if (typeof arg.index === 'number') run('playQueueIndex', { index: arg.index });
+      } else if (arg.videoId) {
+        // A song inside a playlist keeps the playlist as what plays next.
+        run('playVideo', arg.playlistId ? { videoId: arg.videoId, playlistId: arg.playlistId } : { videoId: arg.videoId });
+      } else if (arg.playlistId) {
+        run('playVideo', { playlistId: arg.playlistId });
+      }
     },
     'bside.ctx.playNext': (arg) => {
       if (arg?.videoId) run('queueAdd', { videoId: arg.videoId, where: 'next' });
@@ -231,9 +246,13 @@ export function activate(context: vscode.ExtensionContext): void {
       if (typeof arg?.index === 'number') run('queueRemove', { index: arg.index });
     },
     'bside.ctx.copyLink': (arg) => {
+      const inQueue = arg?.webviewSection === 'queueItem' || arg?.webviewSection === 'automixItem';
+      const videoId = arg?.videoId || (arg?.playlistId ? null : currentVideoId());
+      if (videoId) {
+        const list = arg?.playlistId && !inQueue ? `&list=${encodeURIComponent(arg.playlistId)}` : '';
+        return copy(`https://music.youtube.com/watch?v=${encodeURIComponent(videoId)}${list}`);
+      }
       if (arg?.playlistId) return copy(`https://music.youtube.com/playlist?list=${encodeURIComponent(arg.playlistId)}`);
-      const videoId = arg?.videoId || currentVideoId();
-      if (videoId) return copy(`https://music.youtube.com/watch?v=${encodeURIComponent(videoId)}`);
       return undefined;
     },
   };

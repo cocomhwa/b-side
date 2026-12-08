@@ -3,7 +3,7 @@
 import * as vscode from 'vscode';
 import * as crypto from 'crypto';
 import { uiLanguage } from './i18n';
-import { Playlist, Progress, SearchResult, Session } from '../../core/protocol';
+import { Playlist, PlaylistTracks, Progress, SearchResponse, Session } from '../../core/protocol';
 
 export interface PlaylistsState {
   items: Playlist[];
@@ -17,7 +17,8 @@ export interface ViewHost {
   queuePreviewCount(): number;
   port(): number;
   command(name: string, args: unknown): void;
-  search(query: string): Promise<SearchResult[]>;
+  search(query: string, params: string | null): Promise<SearchResponse>;
+  playlistTracks(playlistId: string): Promise<PlaylistTracks>;
   respondPairing(allow: boolean): void;
   refreshPlaylists(): void;
   openApp(): void;
@@ -121,9 +122,19 @@ export class PlayerView implements vscode.WebviewViewProvider {
       case 'search': {
         const requestId = m.requestId;
         if (typeof m.query !== 'string') break;
-        this.host.search(m.query.slice(0, 200)).then(
-          (items) => this.post({ type: 'searchResults', requestId, items }),
+        this.host.search(m.query.slice(0, 200), typeof m.params === 'string' ? m.params : null).then(
+          ({ items, filters }) => this.post({ type: 'searchResults', requestId, items, filters }),
           (error: Error) => this.post({ type: 'searchResults', requestId, error: error.message }),
+        );
+        break;
+      }
+      case 'playlistTracks': {
+        const requestId = m.requestId;
+        const playlistId = m.playlistId;
+        if (typeof playlistId !== 'string') break;
+        this.host.playlistTracks(playlistId).then(
+          ({ tracks, hasMore }) => this.post({ type: 'playlistTracks', requestId, playlistId, tracks, hasMore }),
+          (error: Error) => this.post({ type: 'playlistTracks', requestId, playlistId, error: error.message }),
         );
         break;
       }

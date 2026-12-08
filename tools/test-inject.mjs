@@ -501,6 +501,84 @@ await step('playlists come from the library, with the add-menu as a fallback', a
   assert.deepEqual(fallback.data, [{ id: 'PLfallback', title: 'Fallback list', subtitle: '', thumbnail: null }]);
 });
 
+await step("search with filters: YouTube Music's own filter chips are returned, and a chosen one is sent back", async () => {
+  const listItem = (extra, columns) => ({
+    musicResponsiveListItemRenderer: {
+      flexColumns: columns.map((textValue) => ({ musicResponsiveListItemFlexColumnRenderer: { text: { runs: [{ text: textValue }] } } })),
+      ...extra,
+    },
+  });
+  const playButton = (endpoint) => ({ musicItemThumbnailOverlayRenderer: { content: { musicPlayButtonRenderer: { playNavigationEndpoint: endpoint } } } });
+  const chip = (label, params, isSelected = false) => ({ chipCloudChipRenderer: { text: { runs: [{ text: label }] }, navigationEndpoint: { searchEndpoint: { query: 'x', params } }, isSelected } });
+  fetchResponse = {
+    header: { chipCloudRenderer: { chips: [chip('노래', 'EgWKAQIIAWoKEAkQBRAK', true), chip('동영상', 'EgWKAQIQAWoKEAkQBRAK'), chip('노래 (again)', 'EgWKAQIIAWoKEAkQBRAK'), { chipCloudChipRenderer: { text: { runs: [{ text: 'No params' }] } } }] } },
+    contents: [
+      listItem({ playlistItemData: { videoId: 'song_1' } }, ['A song', '노래 • 가수']),
+      listItem({ navigationEndpoint: { browseEndpoint: { browseId: 'VLPLcommunity' } }, overlay: playButton({ watchPlaylistEndpoint: { playlistId: 'PLcommunity' } }) }, ['A playlist', '재생목록 • 누군가']),
+      listItem({ navigationEndpoint: { browseEndpoint: { browseId: 'MPREb_album' } }, overlay: playButton({ watchPlaylistEndpoint: { playlistId: 'OLAK5uy_album' } }) }, ['An album', '앨범 • 밴드']),
+      listItem({ navigationEndpoint: { browseEndpoint: { browseId: 'VLPLnoplay' } } }, ['A playlist with no play button', '']),
+      listItem({ navigationEndpoint: { browseEndpoint: { browseId: 'UCartist' } } }, ['An artist with nothing to play', '']),
+      listItem({ playlistItemData: { videoId: 'song_1' } }, ['Duplicate', '']),
+    ],
+  };
+  const all = await command('find', { query: ' lofi ', params: null });
+  assert.equal(all.ok, true, all.error);
+  assert.equal(JSON.parse(fetchCalls.at(-1).init.body).params, undefined, 'no filter must mean no params');
+  assert.equal(JSON.parse(fetchCalls.at(-1).init.body).query, 'lofi');
+  assert.deepEqual(all.data.filters, [
+    { label: '노래', params: 'EgWKAQIIAWoKEAkQBRAK', selected: true },
+    { label: '동영상', params: 'EgWKAQIQAWoKEAkQBRAK', selected: false },
+  ]);
+  assert.deepEqual(
+    all.data.items.map((item) => [item.videoId, item.playlistId, item.browsable, item.title]),
+    [
+      ['song_1', null, false, 'A song'],
+      [null, 'PLcommunity', true, 'A playlist'],
+      [null, 'OLAK5uy_album', false, 'An album'],
+      [null, 'PLnoplay', true, 'A playlist with no play button'],
+    ],
+  );
+  await command('find', { query: 'lofi', params: 'EgWKAQIQAWoKEAkQBRAK' });
+  assert.equal(JSON.parse(fetchCalls.at(-1).init.body).params, 'EgWKAQIQAWoKEAkQBRAK');
+  assert.deepEqual((await command('find', { query: '   ' })).data, { items: [], filters: [] });
+
+  // The older command still answers with songs only, in its old shape.
+  const old = await command('search', { query: 'lofi' });
+  assert.deepEqual(old.data, [{ videoId: 'song_1', title: 'A song', subtitle: '노래 • 가수', thumbnail: null }]);
+});
+
+await step('the songs of a playlist are listed; unavailable songs are left out', async () => {
+  const track = (videoId, title, artist, length) => ({
+    musicResponsiveListItemRenderer: {
+      ...(videoId ? { playlistItemData: { videoId } } : {}),
+      flexColumns: [title, artist, 'Album'].map((value) => ({ musicResponsiveListItemFlexColumnRenderer: { text: { runs: [{ text: value }] } } })),
+      fixedColumns: [{ musicResponsiveListItemFixedColumnRenderer: { text: { runs: [{ text: length }] } } }],
+    },
+  });
+  fetchResponse = {
+    contents: { twoColumnBrowseResultsRenderer: { secondaryContents: { sectionListRenderer: { contents: [{ musicPlaylistShelfRenderer: { contents: [track('trk_1', '첫 곡', '가수', '3:01'), track(null, 'Unavailable', '', ''), track('trk_2', 'Second', 'Singer', '4:10'), { continuationItemRenderer: {} }] } }] } } } },
+  };
+  const result = await command('getPlaylistTracks', { playlistId: 'PLabc-_1' });
+  assert.equal(result.ok, true, result.error);
+  assert.equal(JSON.parse(fetchCalls.at(-1).init.body).browseId, 'VLPLabc-_1');
+  assert.deepEqual(result.data, {
+    tracks: [
+      { videoId: 'trk_1', title: '첫 곡', artist: '가수', duration: '3:01', thumbnail: null },
+      { videoId: 'trk_2', title: 'Second', artist: 'Singer', duration: '4:10', thumbnail: null },
+    ],
+    hasMore: true,
+  });
+  fetchResponse = { contents: [track('only', 'Only', 'One', '1:00')] };
+  assert.equal((await command('getPlaylistTracks', { playlistId: 'LM' })).data.hasMore, false);
+
+  const before = fetchCalls.length;
+  for (const bad of ['', 'x', 'PL1&x=1', '../VL', 'a b', 5, null]) {
+    const refused = await command('getPlaylistTracks', { playlistId: bad });
+    assert.equal(refused.ok, false, `accepted ${JSON.stringify(bad)}`);
+  }
+  assert.equal(fetchCalls.length, before, 'a malformed playlist id must not reach YouTube Music');
+});
+
 await step('unknown commands fail without throwing into the page', async () => {
   const result = await command('eval', { code: 'alert(1)' });
   assert.equal(result.ok, false);

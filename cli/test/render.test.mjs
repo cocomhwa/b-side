@@ -45,19 +45,33 @@ function player(overrides = {}) {
   };
 }
 
+const library = [
+  { id: 'LM', title: '좋아요 표시한 음악', subtitle: '', thumbnail: null },
+  { id: 'PL1', title: '코딩할 때 듣는 로파이', subtitle: '곡 42개', thumbnail: null },
+];
+const songsOfPL1 = {
+  status: 'ready',
+  hasMore: true,
+  tracks: [
+    { videoId: 't1', title: '첫 번째 곡 (아주 아주 긴 제목을 가진 노래의 리마스터 버전)', artist: '가수 하나', duration: '3:01', thumbnail: null },
+    { videoId: 't2', title: 'Second Track', artist: 'Singer Two', duration: '4:10', thumbnail: null },
+  ],
+};
+/** The playlists list as the player lays it out: `open` playlists are followed by their songs. */
+const playlistEntries = (open = [], songs = new Map([['PL1', songsOfPL1]]), t = english) => app.entriesFor(library, new Set(open), songs, t);
+
 function model(overrides = {}) {
   return {
     session: { link: 'connected', pairingCode: null, player: player(), error: null },
     positionSec: 84,
-    playlists: [
-      { id: 'LM', title: '좋아요 표시한 음악', subtitle: '', thumbnail: null },
-      { id: 'PL1', title: '코딩할 때 듣는 로파이', subtitle: '곡 42개', thumbnail: null },
-    ],
+    playlists: playlistEntries(),
     playlistsLoading: false,
     focus: 'queue',
     cursor: { queue: 0, playlists: 0, results: 0 },
     typing: null,
     results: null,
+    filters: [],
+    filterParams: null,
     searching: false,
     notice: null,
     help: false,
@@ -67,17 +81,24 @@ function model(overrides = {}) {
 }
 
 const session = (link, extra = {}) => ({ link, pairingCode: null, player: null, error: null, ...extra });
-const searchResults = [
-  { videoId: 's1', title: '검색된 노래', subtitle: '노래 • 어떤 가수 • 3:10', thumbnail: null },
-  { videoId: 's2', title: 'Another Song', subtitle: 'Video • Another Singer', thumbnail: null },
+const found = [
+  { videoId: 's1', playlistId: null, browsable: false, title: '검색된 노래', subtitle: '노래 • 어떤 가수 • 3:10', thumbnail: null },
+  { videoId: null, playlistId: 'PLfound', browsable: true, title: '집중할 때 듣는 재생목록', subtitle: '재생목록 • 누군가', thumbnail: null },
+  { videoId: null, playlistId: 'OLAK5', browsable: false, title: 'Night Shift', subtitle: 'Album • The Blue Cats', thumbnail: null },
 ];
+const searchResults = app.entriesFor(found, new Set(), new Map(), english);
+const filters = ['노래', '동영상', '앨범', '아티스트', '커뮤니티 재생목록', '추천 재생목록', '팟캐스트'].map((label, index) => ({ label, params: 'f' + index, selected: false }));
 
 const screens = {
   playing: model(),
   paused: model({ session: session('connected', { player: player({ playing: false, muted: true, repeat: 'ONE' }) }) }),
   'nothing playing': model({ session: session('connected', { player: player({ track: null, queue: [] }) }), playlists: [] }),
   'playlists focused': model({ focus: 'playlists', cursor: { queue: 0, playlists: 1, results: 0 } }),
+  'playlist open': model({ focus: 'playlists', playlists: playlistEntries(['PL1']), cursor: { queue: 0, playlists: 2, results: 0 } }),
+  'playlist loading': model({ focus: 'playlists', playlists: playlistEntries(['LM'], new Map()) }),
   results: model({ results: searchResults, focus: 'results' }),
+  'results filtered': model({ results: searchResults, focus: 'results', filters, filterParams: 'f2' }),
+  'results with an open playlist': model({ results: app.entriesFor(found, new Set(['PLfound']), new Map([['PLfound', songsOfPL1]]), english), focus: 'results', filters, cursor: { queue: 0, playlists: 0, results: 3 } }),
   searching: model({ searching: true, focus: 'results' }),
   typing: model({ typing: '로파이 hip hop 아주 긴 검색어 '.repeat(4) }),
   notice: model({ notice: '플레이어가 아직 준비되지 않았습니다. '.repeat(5) }),
@@ -145,7 +166,7 @@ await step('the selected row is highlighted only in the focused list', () => {
   const queueFocused = app.render(screens.playing, { cols: 80, rows: 30, t: english, paint: colored });
   const highlighted = queueFocused.filter((line) => line.includes('\x1b[7m'));
   assert.equal(highlighted.length, 1);
-  assert.ok(app.stripAnsi(highlighted[0]).includes('▸ 세미콜론의 밤'));
+  assert.ok(app.stripAnsi(highlighted[0]).includes('> 세미콜론의 밤'));
   const playlistsFocused = app.render(screens['playlists focused'], { cols: 80, rows: 30, t: english, paint: colored });
   const other = playlistsFocused.filter((line) => line.includes('\x1b[7m'));
   assert.equal(other.length, 1);
@@ -169,7 +190,61 @@ await step('long lists scroll so the cursor stays visible', () => {
   }
   const many = model({ session: session('connected', { player: player({ queue: Array.from({ length: 60 }, (_, index) => ({ index, videoId: 'v' + index, title: 'Song ' + index, artist: '', duration: '', thumbnail: null, selected: index === 0, automix: false })) }) }), cursor: { queue: 40, playlists: 0, results: 0 } });
   const text = app.render(many, { cols: 80, rows: 24, t: english, paint: plain }).join('\n');
-  assert.ok(text.includes('▸ Song 41'), 'the selected song is off screen');
+  assert.ok(text.includes('> Song 41'), 'the selected song is off screen');
+});
+
+await step('a playlist shows an arrow; opened, its songs are listed one step in', () => {
+  const closed = app.render(screens['playlists focused'], { cols: 90, rows: 30, t: english, paint: plain }).join('\n');
+  assert.ok(closed.includes('▸ 코딩할 때 듣는 로파이'), 'a closed playlist should show ▸');
+  assert.ok(!closed.includes('Second Track'));
+  assert.ok(closed.includes('enter open/play   P play playlist'), 'the keys for playlists are not shown');
+
+  const lines = app.render(screens['playlist open'], { cols: 90, rows: 30, t: english, paint: plain });
+  const text = lines.join('\n');
+  assert.ok(text.includes('▾ 코딩할 때 듣는 로파이'), 'an open playlist should show ▾');
+  const playlistLine = lines.find((line) => line.includes('▾ 코딩할 때'));
+  const songLine = lines.find((line) => line.includes('Second Track'));
+  assert.ok(songLine.indexOf('Second Track') > playlistLine.indexOf('코딩할 때'), 'songs must be indented under their playlist');
+  assert.match(songLine, /Second Track\s+Singer Two\s+4:10/);
+  assert.ok(text.includes('Only the first 2 songs are shown'));
+  assert.ok(lines.find((line) => line.includes('첫 번째 곡')).startsWith(' > '), 'the cursor should be on the first song');
+
+  const loading = app.render(screens['playlist loading'], { cols: 90, rows: 30, t: english, paint: plain }).join('\n');
+  assert.ok(loading.includes('▾ 좋아요 표시한 음악') && loading.includes('Loading songs…'));
+  assert.equal(playlistEntries(['LM'], new Map(), korean)[1].title, '곡을 불러오는 중…');
+});
+
+await step('laying out lists: songs, playlists that open, albums that only play, and messages', () => {
+  const entries = app.entriesFor(found, new Set(['PLfound', 'OLAK5']), new Map([['PLfound', { status: 'ready', tracks: [], hasMore: false }]]), english);
+  assert.deepEqual(entries.map((e) => [e.kind, e.videoId ?? null, e.playlistId ?? null, e.open ?? null]), [
+    ['song', 's1', null, null],
+    ['list', null, 'PLfound', true],
+    ['note', null, 'PLfound', null],
+    ['album', null, 'OLAK5', null], // cannot be opened, even if asked
+  ]);
+  assert.equal(entries[2].title, 'This playlist has no songs.');
+  const failed = app.entriesFor(library, new Set(['PL1']), new Map([['PL1', { status: 'error', error: 'The request to YouTube Music failed.' }]]), english);
+  assert.deepEqual(failed.map((e) => e.kind), ['list', 'list', 'note']);
+  const open = playlistEntries(['PL1']);
+  assert.deepEqual(open.map((e) => e.kind), ['list', 'list', 'track', 'track', 'note']);
+  assert.deepEqual(open[2], { kind: 'track', title: songsOfPL1.tracks[0].title, detail: '가수 하나', trailing: '3:01', videoId: 't1', playlistId: 'PL1' });
+});
+
+await step('search results show the filters, with the applied one highlighted', () => {
+  const none = app.render(model({ results: searchResults, focus: 'results', filters }), { cols: 100, rows: 30, t: english, paint: colored });
+  const noneLine = none.find((line) => app.stripAnsi(line).includes('노래'));
+  assert.ok(noneLine.includes('\x1b[7m All \x1b[27m'), '"All" should be highlighted when no filter is applied');
+  const filtered = app.render(screens['results filtered'], { cols: 100, rows: 30, t: korean, paint: colored });
+  const line = filtered.find((l) => app.stripAnsi(l).includes('동영상'));
+  assert.ok(line.includes('\x1b[7m 앨범 \x1b[27m'), 'the applied filter is not highlighted');
+  assert.ok(!line.includes('\x1b[7m 전체 \x1b[27m'));
+  assert.ok(app.stripAnsi(line).startsWith('    전체   노래   동영상   앨범'));
+  const text = filtered.map(app.stripAnsi).join('\n');
+  assert.ok(text.includes('▸ 집중할 때 듣는 재생목록'), 'a playlist result should be openable');
+  assert.ok(!text.includes('▸ Night Shift') && text.includes('Night Shift'), 'an album result is not openable');
+  assert.ok(text.includes('f 필터'));
+  const narrow = app.render(screens['results filtered'], { cols: 30, rows: 20, t: korean, paint: plain });
+  assert.ok(narrow.every((l) => app.width(l) <= 30));
 });
 
 await step('keys are parsed: arrows, escape, Korean text, and unknown sequences are dropped', () => {
@@ -203,8 +278,41 @@ await step('text from outside cannot carry terminal escape sequences', () => {
   });
   const lines = app.render(model({ session: session('connected', { player: state }) }), { cols: 80, rows: 24, t: english, paint: plain });
   assert.ok(!/[\x00-\x1f\x7f-\x9f]/.test(lines.join('')), 'a control character reached the screen');
-  const found = app.toSearchResults([{ videoId: 'abc_-123', title: hostile, subtitle: hostile }]);
-  assert.ok(!/[\x00-\x1f\x7f-\x9f]/.test(JSON.stringify(found) === '' ? '' : found[0].title + found[0].subtitle));
+  const results = app.toSearchResults([{ videoId: 'abc_-123', title: hostile, subtitle: hostile }]);
+  assert.ok(!/[\x00-\x1f\x7f-\x9f]/.test(results[0].title + results[0].subtitle));
+  const response = app.toSearchResponse({ items: [], filters: [{ label: hostile, params: 'EgWKAQIIAWoKEAkQBRAK' }] });
+  assert.ok(!/[\x00-\x1f\x7f-\x9f]/.test(response.filters[0].label));
+  const songs = app.toPlaylistTracks({ tracks: [{ videoId: 'ok_1', title: hostile, artist: hostile, duration: hostile }], hasMore: 1 });
+  assert.ok(!/[\x00-\x1f\x7f-\x9f]/.test(JSON.stringify(songs).replace(/\\u[0-9a-f]{4}/g, 'X') + songs.tracks[0].title + songs.tracks[0].artist + songs.tracks[0].duration));
+  assert.equal(songs.hasMore, true);
+});
+
+await step('search answers are rebuilt: mixed results, filters with odd values dropped, the old list form accepted', () => {
+  const response = app.toSearchResponse({
+    items: [
+      { videoId: 'song_1', playlistId: 'ignored', browsable: true, title: 'A song', subtitle: 'Song' },
+      { videoId: null, playlistId: 'PLxyz', browsable: true, title: 'A playlist', subtitle: 'Playlist' },
+      { videoId: null, playlistId: 'OLAK5', browsable: 'yes', title: 'An album', subtitle: 'Album' },
+      { videoId: null, playlistId: null, title: 'An artist with nothing to play' },
+      { videoId: 'bad id', playlistId: 'also bad!', title: 'Dropped' },
+      'not an object',
+    ],
+    filters: [
+      { label: 'Songs', params: 'EgWKAQIIAWoKEAkQBRAK', selected: true },
+      { label: 'Encoded', params: 'EgeKAQQoAEABagwQDhAK%3D' },
+      { label: 'Evil', params: 'x&continuation=1' },
+      { label: 'Spaces', params: 'a b' },
+      { label: '', params: 'abc' },
+      { params: 'abc' },
+    ],
+  });
+  assert.deepEqual(response.items.map((i) => [i.videoId, i.playlistId, i.browsable]), [['song_1', null, false], [null, 'PLxyz', true], [null, 'OLAK5', false]]);
+  assert.deepEqual(response.filters, [{ label: 'Songs', params: 'EgWKAQIIAWoKEAkQBRAK', selected: true }, { label: 'Encoded', params: 'EgeKAQQoAEABagwQDhAK%3D', selected: false }]);
+  assert.deepEqual(app.toSearchResponse([{ videoId: 'old_1', title: 'Old', subtitle: '' }]), { items: [{ videoId: 'old_1', playlistId: null, browsable: false, title: 'Old', subtitle: '', thumbnail: null }], filters: [] });
+  assert.deepEqual(app.toSearchResponse(null), { items: [], filters: [] });
+  for (const bad of ['', 'a b', 'x&y=1', 'a/b', 'x'.repeat(300), 5, null]) assert.equal(app.safeFilterParams(bad), '');
+  assert.deepEqual(app.toPlaylistTracks('nonsense'), { tracks: [], hasMore: false });
+  assert.deepEqual(app.toPlaylistTracks({ tracks: [{ videoId: 'x y' }, { videoId: 'fine_1' }] }).tracks.map((t) => t.videoId), ['fine_1']);
 });
 
 await step('ids that do not look like YouTube ids are dropped', () => {

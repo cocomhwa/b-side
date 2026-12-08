@@ -538,3 +538,90 @@ button {
 .more:hover {
   text-decoration: underline;
 }
+
+/* ------------------------------------------- playlists that open, filters */
+
+.row-chevron {
+  display: inline-flex;
+  flex: none;
+  margin: 0 -6px 0 -8px;
+  color: var(--muted);
+}
+
+.row-chevron .icon {
+  width: 16px;
+  height: 16px;
+  transform: rotate(-90deg);
+  transition: transform 0.1s;
+}
+
+.row-chevron.open .icon {
+  transform: none;
+}
+
+/* Songs inside an opened playlist sit one step in. */
+.row.child {
+  padding-left: 30px;
+  min-height: 38px;
+}
+
+.row.child .thumb {
+  width: 28px;
+  height: 28px;
+}
+
+.empty.child {
+  padding: 4px 12px 8px 30px;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 6px 12px 4px;
+}
+
+.chip {
+  max-width: 100%;
+  padding: 1px 9px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.92em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.chip:hover {
+  background: var(--hover);
+  color: var(--vscode-foreground);
+}
+
+.chip.on {
+  border-color: transparent;
+  background: var(--vscode-button-background);
+  color: var(--vscode-button-foreground);
+}
+
+/* ---------------------------------------------------------------- tooltips */
+
+.tip {
+  position: fixed;
+  z-index: 10;
+  left: 0;
+  top: 0;
+  max-width: calc(100vw - 8px);
+  padding: 3px 8px;
+  border: 1px solid var(--vscode-editorHoverWidget-border, var(--line));
+  border-radius: 3px;
+  background: var(--vscode-editorHoverWidget-background, var(--vscode-editorWidget-background, #252526));
+  color: var(--vscode-editorHoverWidget-foreground, var(--vscode-foreground));
+  box-shadow: 0 2px 8px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.36));
+  font-size: 0.92em;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}

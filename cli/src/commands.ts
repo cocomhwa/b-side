@@ -5,9 +5,10 @@
 // a song title cannot send escape sequences to the terminal.
 
 import { errorText, Translate } from '../../core/i18n';
+import { findMusic, playlistTracks } from '../../core/library';
 import { Link, safeId } from '../../core/link';
-import { toPlaylists, toSearchResults } from '../../core/parse';
-import { PlayerState, Playlist, QueueItem, SearchResult } from '../../core/protocol';
+import { toPlaylists } from '../../core/parse';
+import { PlayerState, Playlist, QueueItem } from '../../core/protocol';
 import { CliError, Context, settle, waitForPlayer } from './client';
 import { loadCache, saveCache } from './config';
 import { fit, formatTime, Paint, parseTime, width } from './text';
@@ -17,6 +18,8 @@ export interface CommandContext extends Context {
   paint: Paint;
   json: boolean;
   format: string | undefined;
+  /** --filter: the name (or part of it) of one of YouTube Music's search filters. */
+  filter: string | undefined;
   out(line: string): void;
 }
 
@@ -134,15 +137,15 @@ const handlers: Record<string, Handler> = {
   /** `bside play` resumes; `bside play 2` plays the second result of the last search. */
   play: async (context, args) => {
     if (args.length === 0) return act(context, 'play', null, (_before, now) => now.playing);
-    const results = (loadCache().search ?? []).filter((item) => safeId(item.videoId, 64));
-    const item = pick(results, args[0], context, context.t('Search first: bside search <words>'));
-    return act(context, 'playVideo', { videoId: item.videoId }, trackChanged);
+    const item = pick(loadCache().search ?? [], args[0], context, context.t('Search first: bside search <words>'));
+    // A song plays by itself; an album, a playlist or an artist plays as a list.
+    return act(context, 'playVideo', item.videoId ? { videoId: item.videoId } : { playlistId: item.playlistId }, trackChanged);
   },
 
   /** `bside add 2` puts the second result of the last search right after the current song. */
   add: async (context, args) => {
-    const results = (loadCache().search ?? []).filter((item) => safeId(item.videoId, 64));
-    const item = pick(results, args[0], context, context.t('Search first: bside search <words>'));
+    const item = pick(loadCache().search ?? [], args[0], context, context.t('Search first: bside search <words>'));
+    if (!item.videoId) throw new CliError(context.t('Only a song can be added to the queue. Play this one with: bside play <number>'), 2);
     await waitForPlayer(context.link, context);
     await send(context.link, context.t, 'queueAdd', { videoId: item.videoId, where: 'next' });
     context.out(context.t('Playing next: {0}', item.title));
@@ -209,21 +212,67 @@ const handlers: Record<string, Handler> = {
     printList(context, items.map((item) => [item.title, item.subtitle ?? '']));
   },
 
-  /** `bside playlist 2` plays the second playlist of `bside playlists`. */
+  /**
+   * `bside playlist 2` lists the songs of the second playlist of `bside playlists`;
+   * `bside playlist 2 play` plays all of it; `bside playlist 2 5` plays its fifth song.
+   */
   playlist: async (context, args) => {
     const items = (loadCache().playlists ?? []).filter((item) => safeId(item.id, 128));
-    const item = pick(items, args[0], context, context.t('List them first: bside playlists'));
-    return act(context, 'playVideo', { playlistId: item.id }, trackChanged);
+    const list = pick(items, args[0], context, context.t('List them first: bside playlists'));
+    const what = args[1];
+    if (what === 'play') return act(context, 'playVideo', { playlistId: list.id }, trackChanged);
+    if (what !== undefined && !/^\d+$/.test(what)) throw new CliError(context.t('After the playlist number, give "play" or a song number.'), 2);
+
+    await waitForPlayer(context.link, context);
+    let songs;
+    try {
+      songs = await playlistTracks(context.link, list.id);
+    } catch (error) {
+      throw new CliError(errorText((error as Error).message, context.t));
+    }
+    if (what !== undefined) {
+      const song = pick(songs.tracks, what, context, context.t('This playlist has no songs.'));
+      // Played inside its playlist, so the rest of the playlist follows.
+      return act(context, 'playVideo', { videoId: song.videoId, playlistId: list.id }, trackChanged);
+    }
+    if (context.json) {
+      context.out(JSON.stringify({ id: list.id, title: list.title, hasMore: songs.hasMore, tracks: songs.tracks.map(({ thumbnail, ...rest }) => rest) }, null, 2));
+      return;
+    }
+    context.out(context.paint.bold(list.title));
+    if (songs.tracks.length === 0) context.out(context.paint.dim(context.t('This playlist has no songs.')));
+    printList(context, songs.tracks.map((song) => [song.title, song.artist, song.duration]));
+    if (songs.hasMore) context.out(context.paint.dim(context.t('Only the first {0} songs are shown. The rest are in YouTube Music.', songs.tracks.length)));
+    context.out(context.paint.dim(context.t('Play all of it: bside playlist {0} play   One song: bside playlist {0} <number>', args[0])));
   },
 
   search: async (context, args) => {
     const query = args.join(' ').trim();
     if (!query) throw new CliError(context.t('Give something to search for: bside search <words>'), 2);
     await waitForPlayer(context.link, context);
-    const results: SearchResult[] = toSearchResults(await send(context.link, context.t, 'search', { query: query.slice(0, 200) }));
+    const find = async (params: string | null) => {
+      try {
+        return await findMusic(context.link, query, params);
+      } catch (error) {
+        throw new CliError(errorText((error as Error).message, context.t));
+      }
+    };
+    let response = await find(null);
+    const filters = response.filters;
+    if (context.filter !== undefined) {
+      // The filters are YouTube Music's own, named in the language it is shown in.
+      const wanted = context.filter.trim().toLowerCase();
+      const match = filters.find((filter) => filter.label.toLowerCase() === wanted) ?? filters.find((filter) => wanted && filter.label.toLowerCase().includes(wanted));
+      if (!match) {
+        const names = filters.map((filter) => filter.label).join(', ');
+        throw new CliError(names ? context.t('There is no filter "{0}". YouTube Music offers: {1}', context.filter, names) : context.t('YouTube Music offered no filters for this search.'), 2);
+      }
+      response = await find(match.params);
+    }
+    const results = response.items;
     saveCache({ search: results });
     if (context.json) {
-      context.out(JSON.stringify(results.map(({ thumbnail, ...rest }) => rest), null, 2));
+      context.out(JSON.stringify({ filters: filters.map((filter) => filter.label), results: results.map(({ thumbnail, browsable, ...rest }) => rest) }, null, 2));
       return;
     }
     if (results.length === 0) {
@@ -232,6 +281,9 @@ const handlers: Record<string, Handler> = {
     }
     printList(context, results.map((item) => [item.title, item.subtitle]));
     context.out(context.paint.dim(context.t('Play one with: bside play <number>   Play it next with: bside add <number>')));
+    if (filters.length > 0 && context.filter === undefined) {
+      context.out(context.paint.dim(context.t('Narrow it down with --filter and one of: {0}', filters.map((filter) => filter.label).join(', '))));
+    }
   },
 };
 

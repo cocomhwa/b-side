@@ -68,14 +68,19 @@
   function iconButton(name, label, onClick, className) {
     const button = h('button', 'icon-btn' + (className ? ' ' + className : ''));
     button.type = 'button';
-    button.title = label;
-    button.setAttribute('aria-label', label);
+    setLabel(button, label);
     setIcon(button, name);
     button.addEventListener('click', (event) => {
       event.stopPropagation();
       onClick(event);
     });
     return button;
+  }
+
+  /** Names a control for screen readers and for the hover description (see "tooltips" below). */
+  function setLabel(node, label) {
+    node.setAttribute('aria-label', label);
+    node.dataset.tip = label;
   }
 
   function textButton(label, onClick, primary) {
@@ -134,7 +139,21 @@
     searchLoading: false,
     searchError: null,
     searchResults: null,
+    /** What was searched for, and the filter (YouTube Music's own value) applied to it, if any. */
+    searchQuery: '',
+    searchParams: null,
+    /** The filters YouTube Music offered for the current search words. */
+    searchFilters: [],
   };
+
+  // Songs of the playlists that have been opened, by playlist id:
+  // { status: 'loading' | 'ready' | 'error', tracks, hasMore, error, requestId }
+  const playlistSongs = new Map();
+  /** Ids of the playlists that are open right now. */
+  const openLists = new Set();
+  let songsRequest = 0;
+  /** Bumped whenever an open list or its songs change, so the lists redraw. */
+  let listsVersion = 0;
 
   // Position is extrapolated between updates so the bar moves smoothly.
   const clock = { position: 0, at: performance.now(), playing: false, duration: 0 };
@@ -241,7 +260,7 @@
     el.seek.min = '0';
     el.seek.max = '1000';
     el.seek.step = '1';
-    el.seek.setAttribute('aria-label', t('seek'));
+    setLabel(el.seek, t('seek'));
     el.seek.addEventListener('input', () => {
       seeking = true;
       const target = (Number(el.seek.value) / 1000) * clock.duration;
@@ -276,7 +295,7 @@
     el.vol.min = '0';
     el.vol.max = '100';
     el.vol.step = '1';
-    el.vol.setAttribute('aria-label', t('volume'));
+    setLabel(el.vol, t('volume'));
     el.vol.addEventListener('input', () => {
       const value = Number(el.vol.value);
       volumeHoldUntil = performance.now() + 700;
@@ -311,7 +330,20 @@
     // Playlists
     const lists = section('playlists', t('playlists'));
     el.playlistSection = lists.root;
-    lists.extra.appendChild(iconButton('refresh', t('refreshPlaylists'), () => send('refreshPlaylists'), 'small'));
+    lists.extra.appendChild(
+      iconButton(
+        'refresh',
+        t('refreshPlaylists'),
+        () => {
+          playlistSongs.clear();
+          for (const id of openLists) loadSongs(id);
+          listsVersion++;
+          send('refreshPlaylists');
+          renderPlaylists();
+        },
+        'small',
+      ),
+    );
     el.playlistList = h('div', 'list');
     lists.body.append(el.playlistList);
 
@@ -320,8 +352,11 @@
     const resultsHeader = h('div', 'sec-h static');
     el.resultsTitle = h('span', 'sec-title', t('searchResults'));
     resultsHeader.append(el.resultsTitle);
+    el.filters = h('div', 'chips');
+    el.filters.setAttribute('role', 'group');
+    el.filters.setAttribute('aria-label', t('filters'));
     el.resultsList = h('div', 'list');
-    el.results.append(resultsHeader, el.resultsList);
+    el.results.append(resultsHeader, el.filters, el.resultsList);
     el.results.hidden = true;
 
     el.main.append(el.notice, now.root, queue.root, lists.root, el.results);
@@ -412,7 +447,6 @@
 
     context(el.now, { webviewSection: 'now', videoId: track.videoId });
     el.title.textContent = track.title || t('untitled');
-    el.title.title = track.title;
     el.artist.textContent = track.artist;
     el.album.textContent = player.adPlaying ? t('adPlaying') : track.album || '';
     el.album.hidden = !el.album.textContent;
@@ -428,21 +462,17 @@
     setIcon(el.like, liked ? 'heartFilled' : 'heart');
     el.like.classList.toggle('on', liked);
     el.like.setAttribute('aria-pressed', String(liked));
-    el.like.title = liked ? t('unlike') : t('like');
-    el.like.setAttribute('aria-label', el.like.title);
+    setLabel(el.like, liked ? t('unlike') : t('like'));
 
     setIcon(el.play, player.playing ? 'pause' : 'play');
-    el.play.title = player.playing ? t('pause') : t('play');
-    el.play.setAttribute('aria-label', el.play.title);
+    setLabel(el.play, player.playing ? t('pause') : t('play'));
 
     setIcon(el.repeat, player.repeat === 'ONE' ? 'repeatOne' : 'repeat');
     el.repeat.classList.toggle('on', player.repeat !== 'NONE');
-    el.repeat.title = { NONE: t('repeatNone'), ALL: t('repeatAll'), ONE: t('repeatOne') }[player.repeat];
-    el.repeat.setAttribute('aria-label', el.repeat.title);
+    setLabel(el.repeat, { NONE: t('repeatNone'), ALL: t('repeatAll'), ONE: t('repeatOne') }[player.repeat]);
 
     setIcon(el.mute, player.muted || player.volume === 0 ? 'muted' : 'volume');
-    el.mute.title = player.muted ? t('unmute') : t('mute');
-    el.mute.setAttribute('aria-label', el.mute.title);
+    setLabel(el.mute, player.muted ? t('unmute') : t('mute'));
     if (performance.now() > volumeHoldUntil) {
       el.vol.value = String(player.volume);
       el.volValue.textContent = String(player.volume);
@@ -490,13 +520,24 @@
     return box;
   }
 
-  function row({ title, subtitle, trailing, image, fallbackIcon, onActivate, ctx, current, dim, action }) {
+  /**
+   * One row of a list. `actions` are buttons at the right edge; `expandable`
+   * adds an arrow that shows whether the row's songs are open.
+   */
+  function row({ title, subtitle, trailing, image, fallbackIcon, onActivate, ctx, current, dim, actions, expandable, open, child }) {
     const node = h('div', 'row');
     node.tabIndex = 0;
     node.setAttribute('role', 'button');
     if (current) node.classList.add('current');
     if (dim) node.classList.add('dim');
+    if (child) node.classList.add('child');
     if (ctx) context(node, ctx);
+    if (expandable) {
+      node.setAttribute('aria-expanded', String(!!open));
+      const arrow = h('span', 'row-chevron' + (open ? ' open' : ''));
+      arrow.appendChild(icon('chevron'));
+      node.appendChild(arrow);
+    }
     const picture = thumb(image, fallbackIcon || 'note');
     if (current) {
       const badge = h('span', 'thumb-badge');
@@ -504,12 +545,10 @@
       picture.appendChild(badge);
     }
     const body = h('div', 'row-text');
-    const first = h('div', 'row-title', title || t('untitled'));
-    first.title = title || '';
-    body.appendChild(first);
+    body.appendChild(h('div', 'row-title', title || t('untitled')));
     if (subtitle) body.appendChild(h('div', 'row-sub', subtitle));
     node.append(picture, body);
-    if (action) node.appendChild(action);
+    for (const action of actions || []) node.appendChild(action);
     if (trailing) node.appendChild(h('span', 'row-trail', trailing));
     node.addEventListener('click', onActivate);
     node.addEventListener('keydown', (event) => {
@@ -520,6 +559,75 @@
       }
     });
     return node;
+  }
+
+  // ---------------------------------------------- playlists and their songs
+
+  function loadSongs(playlistId) {
+    const requestId = ++songsRequest;
+    playlistSongs.set(playlistId, { status: 'loading', requestId });
+    send('playlistTracks', { playlistId, requestId });
+  }
+
+  function toggleList(playlistId) {
+    if (openLists.has(playlistId)) {
+      openLists.delete(playlistId);
+    } else {
+      openLists.add(playlistId);
+      const known = playlistSongs.get(playlistId);
+      if (!known || known.status === 'error') loadSongs(playlistId);
+    }
+    listsVersion++;
+    renderPlaylists();
+    renderResults();
+  }
+
+  /**
+   * A playlist: clicking the row opens or closes its songs; the button at the
+   * right plays the whole playlist. Returns the row followed by its song rows.
+   */
+  function listRows({ id, title, subtitle, image, section }) {
+    const open = openLists.has(id);
+    const nodes = [
+      row({
+        title,
+        subtitle,
+        image,
+        fallbackIcon: 'playlist',
+        expandable: true,
+        open,
+        ctx: { webviewSection: section, playlistId: id },
+        actions: [iconButton('play', t('playPlaylist'), () => command('playVideo', { playlistId: id }), 'small')],
+        onActivate: () => toggleList(id),
+      }),
+    ];
+    if (!open) return nodes;
+    const songs = playlistSongs.get(id) || { status: 'loading' };
+    if (songs.status === 'loading') {
+      nodes.push(h('div', 'empty child', t('loadingSongs')));
+    } else if (songs.status === 'error') {
+      nodes.push(h('div', 'empty child', songs.error));
+    } else if (songs.tracks.length === 0) {
+      nodes.push(h('div', 'empty child', t('noSongs')));
+    } else {
+      for (const song of songs.tracks) {
+        nodes.push(
+          row({
+            title: song.title,
+            subtitle: song.artist,
+            trailing: song.duration,
+            image: song.thumbnail,
+            child: true,
+            ctx: { webviewSection: 'playlistTrack', videoId: song.videoId, playlistId: id },
+            actions: [iconButton('playNext', t('playNext'), () => command('queueAdd', { videoId: song.videoId, where: 'next' }), 'small row-action')],
+            // Played inside its playlist, so the rest of the playlist follows.
+            onActivate: () => command('playVideo', { videoId: song.videoId, playlistId: id }),
+          }),
+        );
+      }
+      if (songs.hasMore) nodes.push(h('div', 'empty child', t('moreSongs', songs.tracks.length)));
+    }
+    return nodes;
   }
 
   let queueKey = '';
@@ -572,18 +680,11 @@
   let playlistKey = '';
 
   function renderPlaylists() {
-    const key = JSON.stringify(playlists);
+    const key = JSON.stringify(playlists) + listsVersion;
     if (key === playlistKey) return;
     playlistKey = key;
-    const nodes = playlists.items.map((item) =>
-      row({
-        title: item.title,
-        subtitle: item.subtitle || '',
-        image: item.thumbnail,
-        fallbackIcon: 'playlist',
-        ctx: { webviewSection: 'playlist', playlistId: item.id },
-        onActivate: () => command('playVideo', { playlistId: item.id }),
-      }),
+    const nodes = playlists.items.flatMap((item) =>
+      listRows({ id: item.id, title: item.title, subtitle: item.subtitle || '', image: item.thumbnail, section: 'playlist' }),
     );
     if (nodes.length === 0) {
       const message = playlists.loading
@@ -594,12 +695,28 @@
     el.playlistList.replaceChildren(...nodes);
   }
 
+  function renderFilters() {
+    el.filters.hidden = ui.searchFilters.length === 0;
+    el.filters.replaceChildren(
+      ...ui.searchFilters.map((filter) => {
+        const on = filter.params === ui.searchParams;
+        const chip = h('button', on ? 'chip on' : 'chip', filter.label);
+        chip.type = 'button';
+        chip.setAttribute('aria-pressed', String(on));
+        // Pressing the selected filter again goes back to all results.
+        chip.addEventListener('click', () => search(ui.searchQuery, on ? null : filter.params));
+        return chip;
+      }),
+    );
+  }
+
   function renderResults() {
     const showing = ui.searchOpen && (ui.searchLoading || ui.searchError || ui.searchResults);
     el.results.hidden = !showing;
     el.queueSection.hidden = !!showing;
     el.playlistSection.hidden = !!showing;
     if (!showing) return;
+    renderFilters();
     const nodes = [];
     if (ui.searchLoading) {
       nodes.push(h('div', 'empty', t('searching')));
@@ -609,16 +726,35 @@
       nodes.push(h('div', 'empty', t('searchEmpty')));
     } else {
       for (const item of ui.searchResults) {
-        nodes.push(
-          row({
-            title: item.title,
-            subtitle: item.subtitle,
-            image: item.thumbnail,
-            ctx: { webviewSection: 'searchItem', videoId: item.videoId },
-            action: iconButton('playNext', t('playNext'), () => command('queueAdd', { videoId: item.videoId, where: 'next' }), 'small row-action'),
-            onActivate: () => command('playVideo', { videoId: item.videoId }),
-          }),
-        );
+        if (item.videoId) {
+          // A song or a video: click plays it.
+          nodes.push(
+            row({
+              title: item.title,
+              subtitle: item.subtitle,
+              image: item.thumbnail,
+              ctx: { webviewSection: 'searchItem', videoId: item.videoId },
+              actions: [iconButton('playNext', t('playNext'), () => command('queueAdd', { videoId: item.videoId, where: 'next' }), 'small row-action')],
+              onActivate: () => command('playVideo', { videoId: item.videoId }),
+            }),
+          );
+        } else if (item.browsable) {
+          // A playlist: click shows its songs, the button plays all of it.
+          nodes.push(...listRows({ id: item.playlistId, title: item.title, subtitle: item.subtitle, image: item.thumbnail, section: 'searchList' }));
+        } else {
+          // An album or an artist: it can only be played as a whole.
+          nodes.push(
+            row({
+              title: item.title,
+              subtitle: item.subtitle,
+              image: item.thumbnail,
+              fallbackIcon: 'playlist',
+              ctx: { webviewSection: 'searchList', playlistId: item.playlistId },
+              actions: [iconButton('play', t('play'), () => command('playVideo', { playlistId: item.playlistId }), 'small')],
+              onActivate: () => command('playVideo', { playlistId: item.playlistId }),
+            }),
+          );
+        }
       }
     }
     el.resultsList.replaceChildren(...nodes);
@@ -659,19 +795,29 @@
     ui.searchLoading = false;
     ui.searchError = null;
     ui.searchResults = null;
+    ui.searchFilters = [];
+    ui.searchParams = null;
     ui.searchRequest++;
+    render();
+  }
+
+  /** Searches for `query`, with one of the offered filters (`params`) or none. */
+  function search(query, params) {
+    // New words start without a filter; the same words keep the filters already offered.
+    if (query !== ui.searchQuery) ui.searchFilters = [];
+    ui.searchQuery = query;
+    ui.searchParams = params;
+    ui.searchRequest++;
+    ui.searchLoading = true;
+    ui.searchError = null;
+    ui.searchResults = null;
+    send('search', { query, params, requestId: ui.searchRequest });
     render();
   }
 
   function runSearch() {
     const query = el.searchInput.value.trim();
-    if (!query) return;
-    ui.searchRequest++;
-    ui.searchLoading = true;
-    ui.searchError = null;
-    ui.searchResults = null;
-    send('search', { query, requestId: ui.searchRequest });
-    render();
+    if (query) search(query, null);
   }
 
   // ---------------------------------------------------------------- messages
@@ -692,6 +838,7 @@
           session.player.positionSec = message.positionSec;
           applyProgress(message);
           setIcon(el.play, message.playing ? 'pause' : 'play');
+          setLabel(el.play, message.playing ? t('pause') : t('play'));
           renderQueue(false);
           tick();
         }
@@ -710,8 +857,24 @@
         ui.searchLoading = false;
         ui.searchError = message.error || null;
         ui.searchResults = message.error ? null : message.items;
+        // The filters are the ones offered for the unfiltered search of these words.
+        if (!message.error && ui.searchParams === null) ui.searchFilters = message.filters || [];
         renderResults();
         break;
+      case 'playlistTracks': {
+        const known = playlistSongs.get(message.playlistId);
+        if (!known || known.requestId !== message.requestId) break;
+        playlistSongs.set(
+          message.playlistId,
+          message.error
+            ? { status: 'error', error: message.error, requestId: message.requestId }
+            : { status: 'ready', tracks: message.tracks, hasMore: !!message.hasMore, requestId: message.requestId },
+        );
+        listsVersion++;
+        renderPlaylists();
+        renderResults();
+        break;
+      }
       case 'focusSearch':
         openSearch();
         break;
@@ -719,6 +882,82 @@
         break;
     }
   });
+
+  // ---------------------------------------------------------------- tooltips
+  //
+  // Hovering a button shows what it does; hovering text that was cut short
+  // with "…" shows all of it. (Drawn here instead of with the browser's own
+  // title tooltips so that they appear quickly and look like the editor's.)
+
+  const tip = h('div', 'tip');
+  tip.setAttribute('role', 'tooltip');
+  tip.hidden = true;
+  document.body.appendChild(tip);
+  let tipTimer = null;
+  let tipOwner = null;
+
+  /** The element under `target` that has something to say, and what it says. */
+  function tipFor(target) {
+    for (let node = target; node && node !== document.body; node = node.parentElement) {
+      if (!(node instanceof HTMLElement)) continue;
+      if (node.dataset.tip) return { owner: node, text: node.dataset.tip };
+      if (node.matches('.title, .sub, .row-title, .row-sub, .chip') && node.scrollWidth > node.clientWidth + 1) {
+        return { owner: node, text: node.textContent };
+      }
+    }
+    return null;
+  }
+
+  function placeTip(owner) {
+    const box = owner.getBoundingClientRect();
+    const width = tip.offsetWidth;
+    const height = tip.offsetHeight;
+    const left = Math.max(4, Math.min(window.innerWidth - width - 4, box.left + box.width / 2 - width / 2));
+    const below = box.bottom + 6;
+    const top = below + height > window.innerHeight - 4 ? Math.max(4, box.top - height - 6) : below;
+    tip.style.left = `${Math.round(left)}px`;
+    tip.style.top = `${Math.round(top)}px`;
+  }
+
+  function showTip(found) {
+    tipOwner = found.owner;
+    tip.textContent = found.text;
+    tip.hidden = false;
+    placeTip(found.owner);
+  }
+
+  function hideTip() {
+    if (tipTimer) clearTimeout(tipTimer);
+    tipTimer = null;
+    tipOwner = null;
+    tip.hidden = true;
+  }
+
+  document.addEventListener('pointerover', (event) => {
+    const found = tipFor(event.target);
+    if (!found) {
+      hideTip();
+      return;
+    }
+    if (found.owner === tipOwner) return;
+    const wasShowing = !tip.hidden;
+    hideTip();
+    // Once one is showing, moving to the next control switches at once.
+    if (wasShowing) showTip(found);
+    else tipTimer = setTimeout(() => showTip(found), 450);
+  });
+  document.addEventListener('pointerleave', hideTip);
+  document.addEventListener('pointerdown', hideTip);
+  document.addEventListener('keydown', hideTip);
+  document.addEventListener('scroll', hideTip, true);
+  window.addEventListener('blur', hideTip);
+  // Keyboard users get the same descriptions when a control takes focus.
+  document.addEventListener('focusin', (event) => {
+    if (!(event.target instanceof HTMLElement) || !event.target.matches(':focus-visible')) return;
+    const found = tipFor(event.target);
+    if (found && found.owner === event.target) showTip(found);
+  });
+  document.addEventListener('focusout', hideTip);
 
   build();
   render();

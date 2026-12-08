@@ -55,7 +55,12 @@ window.BSIDE_STRINGS = {
     "searching": "Searching…",
     "searchEmpty": "No results. Try a different search.",
     "playNext": "Play next",
-    "limited": "Running in limited mode. Reload the YouTube Music window to get the queue, likes and everything else."
+    "limited": "Running in limited mode. Reload the YouTube Music window to get the queue, likes and everything else.",
+    "filters": "Filters",
+    "playPlaylist": "Play this playlist",
+    "loadingSongs": "Loading songs…",
+    "noSongs": "This playlist has no songs.",
+    "moreSongs": "Only the first {0} songs are shown. The rest are in YouTube Music."
   },
   "ko": {
     "searchPlaceholder": "노래, 아티스트 검색",
@@ -109,6 +114,11 @@ window.BSIDE_STRINGS = {
     "searching": "검색 중…",
     "searchEmpty": "검색 결과가 없습니다. 다른 검색어로 시도해 보세요.",
     "playNext": "다음에 재생",
-    "limited": "제한 모드로 동작 중입니다. YouTube Music 창을 새로고침하면 큐와 좋아요 등 모든 기능을 쓸 수 있습니다."
+    "limited": "제한 모드로 동작 중입니다. YouTube Music 창을 새로고침하면 큐와 좋아요 등 모든 기능을 쓸 수 있습니다.",
+    "filters": "필터",
+    "playPlaylist": "이 재생목록 재생",
+    "loadingSongs": "곡을 불러오는 중…",
+    "noSongs": "이 재생목록에는 곡이 없습니다.",
+    "moreSongs": "처음 {0}곡만 표시합니다. 나머지는 YouTube Music에서 볼 수 있습니다."
   }
 };

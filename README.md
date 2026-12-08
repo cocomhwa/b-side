@@ -15,8 +15,9 @@ Available in English and Korean. See [Language](#language).
 
 - Now playing: album art, title / artist / album, like, seek, previous / play / next, shuffle, repeat, volume
 - Up next: the queue and autoplay songs; click to jump, right-click to remove from the queue
-- Playlists: click a playlist from your library to play it
-- Search: find a song and play it right away, or add it with "Play next"
+- Playlists: click a playlist to see its songs, then play one song inside it, or play the whole playlist with the button at its right
+- Search: songs, videos, albums, playlists and artists, narrowed with YouTube Music's own filters; play a result right away or add it with "Play next"
+- Hover: every button says what it does, and a title that was cut short shows in full
 - Status bar: the current song and playback buttons, even with the sidebar closed
 - Command palette: commands starting with `B-Side:` (bind your own shortcuts)
 - Terminal: the same controls as `bside` commands and a full-screen player (see [Terminal](#terminal))
@@ -42,9 +43,13 @@ $ bside status
 ▶ Midnight Commit — The Blue Cats   1:24 / 3:41   volume 65
 $ bside next
 ▶ Semicolon Nights — Loop & Break   0:00 / 4:02   volume 65
-$ bside search merge conflict
+$ bside search --filter songs merge conflict
 1  Merge Conflict Blues   Song • Rebase • 2:58
 $ bside play 1
+$ bside playlists
+1  Liked Music
+2  Lo-fi for Coding   42 songs
+$ bside playlist 2          # its songs; "bside playlist 2 play" plays all, "bside playlist 2 5" the fifth
 ```
 
 Run `bside` with no arguments for a full-screen player (`?` lists the keys):
@@ -63,14 +68,19 @@ Run `bside` with no arguments for a full-screen player (`?` lists the keys):
    Merge Conflict Blues                     Rebase                    2:58
 
  Playlists
-   Liked Music
-   Lo-fi for Coding                         42 songs
+   ▸ Liked Music
+   ▾ Lo-fi for Coding                       42 songs
+       First Track                          Band One                  3:01
+       Second Track                         Band Two                  4:10
 
  space play/pause   n next   p prev   / search   tab lists   ? keys   q quit
 ```
 
+In the playlists list, Enter opens a playlist and `P` plays all of it. In search results, `f` steps through the filters.
+
 `bside help` lists every command. A few that are easy to miss:
 
+- `bside search --filter <name> <words>` uses one of YouTube Music's filters. The names are the ones YouTube Music shows (in its language); a plain `bside search` lists them.
 - `bside status --format "{icon} {title} — {artist}"` prints your own line, for a tmux status bar or a shell prompt. `--json` prints everything.
 - `bside serve` keeps the connection open in the background. Without it (and without VS Code running), each command first waits a few seconds for Chrome to connect.
 - `bside lang ko` (or `en`, `auto`) sets the language.
@@ -145,7 +155,9 @@ With YouTube Music open, click the B-Side icon in the VS Code activity bar. A 4-
 - B-Side does not use an official YouTube Music API; it relies on the internals of the web page. When YouTube Music changes, some features may stop working until `chrome-extension/inject.js` is updated.
 - If the page internals cannot be reached, B-Side falls back to a limited mode where only play / pause / skip / volume work. Reloading the YouTube Music window usually fixes it.
 - Reordering the queue by dragging is not supported yet.
-- The terminal program is tested on macOS; on Windows it is untried.
+- An opened playlist shows the first page of songs YouTube Music returns (about a hundred). Playing the playlist still plays all of it.
+- The VS Code extension, the Chrome extension and `bside` should be the same version. With an older Chrome extension, search finds songs only and playlists cannot be opened.
+- The terminal program is tested on macOS and Linux; on Windows it is untried.
 - Developed on macOS. The "Open app" button finds and opens the Chrome web app directly only on macOS; on other systems it opens the default browser.
 
 ## Development

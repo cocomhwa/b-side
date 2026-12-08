@@ -2,12 +2,13 @@
 // connection, draws it with render.ts, and turns key presses into commands.
 
 import { errorText, Translate } from '../../core/i18n';
+import { findMusic, playlistTracks } from '../../core/library';
 import { Link } from '../../core/link';
-import { toPlaylists, toSearchResults } from '../../core/parse';
-import { Playlist, Progress, Session } from '../../core/protocol';
+import { toPlaylists } from '../../core/parse';
+import { Playlist, Progress, SearchResult, Session } from '../../core/protocol';
 import { watchToken } from '../../core/token';
 import { createLink } from './client';
-import { Focus, listHeights, Model, render, upcoming } from './render';
+import { entriesFor, Entry, Focus, listHeights, Model, render, Songs, upcoming } from './render';
 import { Paint } from './text';
 
 export interface TuiOptions {
@@ -80,6 +81,8 @@ export async function runTui({ port, t, paint }: TuiOptions): Promise<number> {
     cursor: { queue: 0, playlists: 0, results: 0 },
     typing: null,
     results: null,
+    filters: [],
+    filterParams: null,
     searching: false,
     notice: null,
     help: false,
@@ -91,6 +94,14 @@ export async function runTui({ port, t, paint }: TuiOptions): Promise<number> {
   let noticeTimer: NodeJS.Timeout | null = null;
   let playlistsLoaded = false;
   let searchRequest = 0;
+
+  // What the lists are built from. An open playlist shows its songs under it,
+  // both in the playlists list and in the search results.
+  let playlists: Playlist[] = [];
+  let found: SearchResult[] | null = null;
+  let searchedFor = '';
+  const openLists = new Set<string>();
+  const songs = new Map<string, Songs>();
   let finished: ((code: number) => void) | null = null;
 
   function draw(): void {
@@ -135,19 +146,51 @@ export async function runTui({ port, t, paint }: TuiOptions): Promise<number> {
     }
   }
 
+  /** Lays the lists out again after playlists, results, or an open playlist changed. */
+  function rebuild(): void {
+    model.playlists = entriesFor(playlists, openLists, songs, t);
+    model.results = found ? entriesFor(found, openLists, songs, t) : null;
+    clampCursors();
+  }
+
   async function loadPlaylists(): Promise<void> {
     model.playlistsLoading = true;
     draw();
     try {
       const library = toPlaylists(await link.send('getPlaylists'), t('Untitled playlist'));
       const liked: Playlist = { id: 'LM', title: t('Liked Music'), subtitle: '', thumbnail: null };
-      model.playlists = library.some((item) => item.id === liked.id) ? library : [liked, ...library];
+      playlists = library.some((item) => item.id === liked.id) ? library : [liked, ...library];
     } catch (error) {
       notify(t('Could not load playlists. {0}', errorText((error as Error).message, t)));
     }
     model.playlistsLoading = false;
-    clampCursors();
+    rebuild();
     draw();
+  }
+
+  async function loadSongs(playlistId: string): Promise<void> {
+    songs.set(playlistId, { status: 'loading' });
+    rebuild();
+    draw();
+    try {
+      const { tracks, hasMore } = await playlistTracks(link, playlistId);
+      songs.set(playlistId, { status: 'ready', tracks, hasMore });
+    } catch (error) {
+      songs.set(playlistId, { status: 'error', error: errorText((error as Error).message, t) });
+    }
+    rebuild();
+    draw();
+  }
+
+  function toggleList(playlistId: string): void {
+    if (openLists.has(playlistId)) {
+      openLists.delete(playlistId);
+    } else {
+      openLists.add(playlistId);
+      const known = songs.get(playlistId);
+      if (!known || known.status === 'error') void loadSongs(playlistId);
+    }
+    rebuild();
   }
 
   function onSession(session: Session): void {
@@ -176,30 +219,51 @@ export async function runTui({ port, t, paint }: TuiOptions): Promise<number> {
     onSession(created.session);
   }
 
-  async function search(query: string): Promise<void> {
+  /** Searches for `query`, with one of the offered filters (`params`) or none. */
+  async function search(query: string, params: string | null): Promise<void> {
     const request = ++searchRequest;
+    // New words start without filters; the same words keep the ones already offered.
+    if (query !== searchedFor) model.filters = [];
+    searchedFor = query;
+    model.filterParams = params;
     model.searching = true;
+    found = null;
     model.results = null;
     model.focus = 'results';
     draw();
     try {
-      const results = toSearchResults(await link.send('search', { query: query.slice(0, 200) }));
+      const response = await findMusic(link, query, params);
       if (request !== searchRequest) return;
-      model.results = results;
+      found = response.items;
+      // The filters are the ones offered for the unfiltered search of these words.
+      if (params === null) model.filters = response.filters;
       model.cursor.results = 0;
     } catch (error) {
       if (request !== searchRequest) return;
-      model.results = null;
+      found = null;
       model.focus = 'queue';
       notify(errorText((error as Error).message, t));
     }
     model.searching = false;
+    rebuild();
     draw();
+  }
+
+  /** Moves to the next (or previous) search filter; before the first and after the last is "all". */
+  function cycleFilter(step: number): void {
+    if (model.filters.length === 0 || !searchedFor) return;
+    const choices: Array<string | null> = [null, ...model.filters.map((filter) => filter.params)];
+    const at = Math.max(0, choices.indexOf(model.filterParams));
+    void search(searchedFor, choices[(at + step + choices.length) % choices.length]);
   }
 
   function closeSearch(): void {
     searchRequest++;
+    found = null;
     model.results = null;
+    model.filters = [];
+    model.filterParams = null;
+    searchedFor = '';
     model.searching = false;
     model.typing = null;
     if (model.focus === 'results') model.focus = 'queue';
@@ -210,19 +274,28 @@ export async function runTui({ port, t, paint }: TuiOptions): Promise<number> {
     clampCursors();
   }
 
+  /** The playlist or result line the cursor is on (not for the queue). */
+  function currentEntry(): Entry | undefined {
+    if (model.focus === 'results') return model.results?.[model.cursor.results];
+    if (model.focus === 'playlists') return model.playlists[model.cursor.playlists];
+    return undefined;
+  }
+
+  /** Enter: open or close a playlist; play a song (inside its playlist, if it is in one). */
   function activate(): void {
     const player = model.session.player;
     if (!player) return;
-    if (model.focus === 'results') {
-      const item = model.results?.[model.cursor.results];
-      if (item) run('playVideo', { videoId: item.videoId });
-    } else if (model.focus === 'playlists') {
-      const item = model.playlists[model.cursor.playlists];
-      if (item) run('playVideo', { playlistId: item.id });
-    } else {
+    if (model.focus === 'queue') {
       const item = upcoming(player)[model.cursor.queue];
       if (item) run('playQueueIndex', { index: item.index });
+      return;
     }
+    const entry = currentEntry();
+    if (!entry) return;
+    if (entry.kind === 'list' && entry.playlistId) toggleList(entry.playlistId);
+    else if (entry.kind === 'album' && entry.playlistId) run('playVideo', { playlistId: entry.playlistId });
+    else if (entry.kind === 'song' && entry.videoId) run('playVideo', { videoId: entry.videoId });
+    else if (entry.kind === 'track' && entry.videoId) run('playVideo', { videoId: entry.videoId, playlistId: entry.playlistId });
   }
 
   function onTypingKey(key: Key): void {
@@ -237,7 +310,7 @@ export async function runTui({ port, t, paint }: TuiOptions): Promise<number> {
       model.typing = null;
     } else if (key.name === 'enter') {
       model.typing = null;
-      if (text.trim()) void search(text.trim());
+      if (text.trim()) void search(text.trim(), null);
     }
   }
 
@@ -319,6 +392,8 @@ export async function runTui({ port, t, paint }: TuiOptions): Promise<number> {
         model.typing = '';
         break;
       case 'g':
+        songs.clear();
+        for (const id of openLists) void loadSongs(id);
         void loadPlaylists();
         break;
       case 'tab':
@@ -334,10 +409,10 @@ export async function runTui({ port, t, paint }: TuiOptions): Promise<number> {
         move(1);
         break;
       case 'pageup':
-        move(-listHeights(stdout.rows || 24, model.results !== null)[model.focus]);
+        move(-listHeights(stdout.rows || 24, model.results !== null, model.filters.length > 0)[model.focus]);
         break;
       case 'pagedown':
-        move(listHeights(stdout.rows || 24, model.results !== null)[model.focus]);
+        move(listHeights(stdout.rows || 24, model.results !== null, model.filters.length > 0)[model.focus]);
         break;
       case 'home':
         model.cursor[model.focus] = 0;
@@ -350,15 +425,27 @@ export async function runTui({ port, t, paint }: TuiOptions): Promise<number> {
         activate();
         break;
       case 'a': {
-        const item = model.focus === 'results' ? model.results?.[model.cursor.results] : undefined;
-        if (item) {
-          link.send('queueAdd', { videoId: item.videoId, where: 'next' }).then(
-            () => notify(t('Playing next: {0}', item.title)),
+        const entry = currentEntry();
+        if (entry?.videoId) {
+          link.send('queueAdd', { videoId: entry.videoId, where: 'next' }).then(
+            () => notify(t('Playing next: {0}', entry.title)),
             (error: Error) => notify(errorText(error.message, t)),
           );
         }
         break;
       }
+      case 'P': {
+        // The whole playlist, whether the cursor is on it or on one of its songs.
+        const entry = currentEntry();
+        if (entry?.playlistId) run('playVideo', { playlistId: entry.playlistId });
+        break;
+      }
+      case 'f':
+        if (model.results !== null) cycleFilter(1);
+        break;
+      case 'F':
+        if (model.results !== null) cycleFilter(-1);
+        break;
       case 'd': {
         const item = model.focus === 'queue' ? upcoming(player)[model.cursor.queue] : undefined;
         if (item && !item.automix) run('queueRemove', { index: item.index });

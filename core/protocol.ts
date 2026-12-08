@@ -54,11 +54,43 @@ export interface Playlist {
   thumbnail: string | null;
 }
 
+/** A search result: a song or video (`videoId`), or something that plays as a list (`playlistId`). */
 export interface SearchResult {
-  videoId: string;
+  videoId: string | null;
+  playlistId: string | null;
+  /** True for a playlist whose songs can be listed. */
+  browsable: boolean;
   title: string;
   subtitle: string;
   thumbnail: string | null;
+}
+
+/** One of YouTube Music's own search filters, as offered for a search. */
+export interface SearchFilter {
+  /** The filter's name, in the language YouTube Music is shown in. */
+  label: string;
+  /** The value YouTube Music itself uses for the filter; passed back as is. */
+  params: string;
+  selected: boolean;
+}
+
+export interface SearchResponse {
+  items: SearchResult[];
+  filters: SearchFilter[];
+}
+
+export interface PlaylistTrack {
+  videoId: string;
+  title: string;
+  artist: string;
+  duration: string;
+  thumbnail: string | null;
+}
+
+export interface PlaylistTracks {
+  tracks: PlaylistTrack[];
+  /** True when the playlist has more songs than were returned. */
+  hasMore: boolean;
 }
 
 /**
