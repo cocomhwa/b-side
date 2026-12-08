@@ -7,3 +7,4 @@ export { translate } from '../../core/i18n';
 export { entriesFor, listHeights, render, scrollStart } from './render';
 export { clip, fit, paint, parseTime, stripAnsi, truncate, width } from './text';
 export { parseKeys } from './tui';
+export { checkUrl, compareVersions, parseBundle, parseChecksums, update, UpdateError } from './update';

@@ -12,6 +12,7 @@ import { CommandContext, isCommand, runCommand, statusLine } from './commands';
 import { loadConfig, resolveLanguage, resolvePort, saveConfig, terminalLanguage } from './config';
 import { paint as makePaint } from './text';
 import { runTui } from './tui';
+import { runUpdate } from './updateCommand';
 
 interface Flags {
   lang?: string;
@@ -19,6 +20,9 @@ interface Flags {
   format?: string;
   filter?: string;
   json: boolean;
+  check: boolean;
+  withVscode: boolean;
+  keepPlaying: boolean;
   color: boolean;
   help: boolean;
   version: boolean;
@@ -26,7 +30,7 @@ interface Flags {
 
 /** Splits the arguments into flags (anywhere on the line) and the rest. */
 function parseArgs(argv: string[]): { flags: Flags; rest: string[]; unknown: string | null } {
-  const flags: Flags = { json: false, color: true, help: false, version: false };
+  const flags: Flags = { json: false, check: false, withVscode: false, keepPlaying: false, color: true, help: false, version: false };
   const rest: string[] = [];
   let unknown: string | null = null;
   for (let i = 0; i < argv.length; i++) {
@@ -44,6 +48,9 @@ function parseArgs(argv: string[]): { flags: Flags; rest: string[]; unknown: str
     else if (arg === '--filter') flags.filter = value() ?? '';
     else if (arg.startsWith('--filter=')) flags.filter = arg.slice(9);
     else if (arg === '--json') flags.json = true;
+    else if (arg === '--check') flags.check = true;
+    else if (arg === '--with-vscode') flags.withVscode = true;
+    else if (arg === '--keep-playing') flags.keepPlaying = true;
     else if (arg === '--no-color') flags.color = false;
     else if (arg === '-h' || arg === '--help') flags.help = true;
     else if (arg === '-v' || arg === '--version') flags.version = true;
@@ -75,6 +82,8 @@ function helpText(t: Translate): string {
     ['bside add <number>', t('Play a search result next (songs only)')],
     ['bside serve', t('Stay connected in the background so commands answer at once')],
     ['bside lang [auto | en | ko]', t('Show or choose the language')],
+    ['bside update', t('Update B-Side: this program, the VS Code extension and the Chrome extension')],
+    ['bside update --check', t('Only say whether a newer version exists')],
   ];
   const options: Array<[string, string]> = [
     ['--json', t('Print machine-readable JSON')],
@@ -212,6 +221,7 @@ async function main(): Promise<number> {
 
   if (command === 'lang') return language(args, t, out);
   if (command === 'serve') return serve(port, t, paint);
+  if (command === 'update') return runUpdate(version, port, t, out, flags);
 
   if (command === undefined) {
     if (!process.stdin.isTTY || !process.stdout.isTTY) {

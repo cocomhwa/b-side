@@ -4,7 +4,7 @@ import { Link } from '../../core/link';
 import { findMusic, playlistTracks } from '../../core/library';
 import { toPlaylists } from '../../core/parse';
 import { openMusicApp } from './launcher';
-import { Playlist, Session } from '../../core/protocol';
+import { EMPTY_SESSION, Playlist, Session } from '../../core/protocol';
 import { ensureToken, readToken, resetToken, watchToken } from '../../core/token';
 import { StatusBar } from './statusBar';
 import { PlayerView, PlaylistsState } from './view';
@@ -90,7 +90,7 @@ export function activate(context: vscode.ExtensionContext): void {
   }
 
   const view = new PlayerView(context.extensionUri, {
-    session: () => link?.session ?? { link: 'starting', pairingCode: null, player: null, error: null },
+    session: () => link?.session ?? EMPTY_SESSION,
     playlists: shownPlaylists,
     queuePreviewCount: () => settings().get('queuePreviewCount', 5),
     port: () => settings().get('port', 47821),
@@ -154,6 +154,17 @@ export function activate(context: vscode.ExtensionContext): void {
     }
   }
 
+  // `bside update` installed a newer B-Side; it takes effect when the window reloads.
+  let reloadOffered: string | null = null;
+  async function offerReload(version: string): Promise<void> {
+    const running = String(context.extension.packageJSON.version ?? '');
+    if (version === running || version === reloadOffered) return;
+    reloadOffered = version;
+    const reload = t('Reload window');
+    const choice = await vscode.window.showInformationMessage(t('B-Side {0} was installed. Reload this window to start using it.', version), reload);
+    if (choice === reload) await vscode.commands.executeCommand('workbench.action.reloadWindow');
+  }
+
   function startLink(): void {
     link?.dispose();
     const created = new Link({ port: settings().get('port', 47821), getToken, log });
@@ -163,6 +174,7 @@ export function activate(context: vscode.ExtensionContext): void {
       view.postProgress(progress);
       statusBar.setPlaying(progress.playing);
     });
+    created.on('updated', (version: string) => void offerReload(version));
     created.start();
     onSession(created.session);
   }

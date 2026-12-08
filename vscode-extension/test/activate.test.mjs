@@ -142,6 +142,7 @@ let answerWarning;
 const secretsChanged = emitter();
 const globalState = new Map();
 const context = {
+  extension: { packageJSON: { version: manifest.version } },
   subscriptions: [],
   extensionUri: Uri.parse('/ext'),
   secrets: {
@@ -471,6 +472,31 @@ await step('the sidebar can search with a filter and open a playlist; answers ar
     bridge.messages.push(message);
     if (message.type === 'cmd') bridge.ws.send(JSON.stringify({ type: 'result', id: message.id, ok: true, data: null }));
   });
+});
+
+await step('when another B-Side front end installs an update, the window offers to reload', async () => {
+  const { WebSocket: Socket } = require('ws');
+  const controller = new Socket(`ws://127.0.0.1:${port}`);
+  await new Promise((resolve) => controller.on('open', resolve));
+  controller.send(JSON.stringify({ type: 'hello', role: 'controller', token: savedToken() }));
+  await new Promise((resolve) => controller.once('message', resolve));
+
+  const before = infoMessages.length;
+  answerPairing = 'Reload window'; // what the person clicks on the notification
+  controller.send(JSON.stringify({ type: 'announce', version: '9.9.9' }));
+  const offer = await waitFor(() => infoMessages.slice(before).find((m) => m.message && m.message.includes('9.9.9')), 'reload offer');
+  assert.deepEqual(offer.buttons, ['Reload window']);
+  await waitFor(() => executed.find((call) => call[0] === 'workbench.action.reloadWindow'), 'window reload');
+
+  // The same announcement again, or one for the version already running, does not ask twice.
+  const count = infoMessages.length;
+  controller.send(JSON.stringify({ type: 'announce', version: '9.9.9' }));
+  controller.send(JSON.stringify({ type: 'announce', version: manifest.version }));
+  controller.send(JSON.stringify({ type: 'announce', version: '1.0.0; rm -rf ~' }));
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  assert.equal(infoMessages.length, count);
+  controller.close();
+  answerPairing = 'Allow';
 });
 
 await step('search results come back to the sidebar', async () => {

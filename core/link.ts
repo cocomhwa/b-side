@@ -28,6 +28,8 @@ type Role = 'new' | 'checking' | 'pairing' | 'bridge' | 'controller';
 interface Peer {
   role: Role;
   lastSeen: number;
+  /** What the Chrome extension said its version is, if it looks like one. */
+  version: string | null;
 }
 
 interface Pending {
@@ -43,6 +45,7 @@ interface Relay {
 }
 
 const MAX_PAYLOAD = 8 * 1024 * 1024;
+const VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/;
 // Errors below the UI are short codes; the extension and the sidebar turn them
 // into text in the user's language.
 const NOT_CONNECTED = 'not_connected';
@@ -135,6 +138,32 @@ export class Link extends EventEmitter {
     });
   }
 
+  /**
+   * Asks the Chrome extension to load its own files again, after they were
+   * updated on disk. It can only re-read its own folder; nothing is sent to it.
+   * Returns false when there is no Chrome extension to ask.
+   */
+  reloadBridge(): boolean {
+    if (this.mode === 'controller') {
+      if (!this.upstream || this.upstream.readyState !== WebSocket.OPEN) return false;
+      this.upstream.send(JSON.stringify({ type: 'reloadBridge' }));
+      return this.current.link === 'connected';
+    }
+    if (!this.bridge || this.bridge.readyState !== WebSocket.OPEN) return false;
+    this.bridge.send(JSON.stringify({ type: 'reload' }));
+    return true;
+  }
+
+  /**
+   * Tells the other front ends that a new version was installed, so they can
+   * offer to restart. They receive it as an `updated` event with the version.
+   */
+  announceUpdate(version: string): void {
+    if (!VERSION.test(version)) return;
+    if (this.mode === 'controller') this.upstream?.send(JSON.stringify({ type: 'announce', version }));
+    else if (this.mode === 'hub') this.broadcast({ type: 'updated', version });
+  }
+
   // ------------------------------------------------------------------ hub
 
   private tryHub(): void {
@@ -151,7 +180,7 @@ export class Link extends EventEmitter {
         void this.tryController();
       } else {
         this.log(`cannot listen on 127.0.0.1:${port}: ${error.message}`);
-        this.update({ link: 'error', error: 'port_unavailable', player: null, pairingCode: null });
+        this.update({ link: 'error', error: 'port_unavailable', player: null, pairingCode: null, bridgeVersion: null });
         this.restartLater(5000);
       }
     });
@@ -168,7 +197,7 @@ export class Link extends EventEmitter {
       server.on('upgrade', (req, socket, head) => this.onUpgrade(req, socket, head));
       this.sweepTimer = setInterval(() => this.sweep(), 30000);
       this.log(`listening on 127.0.0.1:${port}`);
-      this.update({ link: 'waiting', pairingCode: null, player: null, error: null });
+      this.update({ link: 'waiting', pairingCode: null, player: null, error: null, bridgeVersion: null });
     });
   }
 
@@ -187,7 +216,7 @@ export class Link extends EventEmitter {
   }
 
   private onConnection(ws: WebSocket, origin: string | undefined): void {
-    const peer: Peer = { role: 'new', lastSeen: Date.now() };
+    const peer: Peer = { role: 'new', lastSeen: Date.now(), version: null };
     this.peers.set(ws, peer);
     const helloTimer = setTimeout(() => {
       if (peer.role === 'new') ws.close(4000, 'no hello');
@@ -236,6 +265,7 @@ export class Link extends EventEmitter {
       return;
     }
     peer.role = 'checking';
+    if (typeof message.version === 'string' && VERSION.test(message.version)) peer.version = message.version;
     const valid = typeof message.token === 'string' && sameSecret(message.token, await this.options.getToken());
     if (ws.readyState !== WebSocket.OPEN) return;
 
@@ -306,7 +336,7 @@ export class Link extends EventEmitter {
     this.bridge = ws;
     ws.send(JSON.stringify({ type: 'welcome' }));
     this.log('Chrome extension connected');
-    this.update({ link: 'connected', pairingCode: null, player: null, error: null });
+    this.update({ link: 'connected', pairingCode: null, player: null, error: null, bridgeVersion: peer.version });
   }
 
   private bridgeGone(): void {
@@ -318,7 +348,7 @@ export class Link extends EventEmitter {
       sendTo(relay.controller, { type: 'result', id: relay.id, ok: false, error: NOT_CONNECTED });
       this.relays.delete(id);
     }
-    this.update({ link: this.pairing ? 'pairing' : 'waiting', player: null });
+    this.update({ link: this.pairing ? 'pairing' : 'waiting', player: null, bridgeVersion: null });
   }
 
   private onBridgeMessage(message: Record<string, unknown>): void {
@@ -354,6 +384,18 @@ export class Link extends EventEmitter {
       this.respondPairing(!!message.allow);
       return;
     }
+    if (message.type === 'reloadBridge') {
+      this.reloadBridge();
+      return;
+    }
+    if (message.type === 'announce') {
+      // Passed on to this window and to every other controller.
+      if (typeof message.version === 'string' && VERSION.test(message.version)) {
+        this.emit('updated', message.version);
+        this.broadcast({ type: 'updated', version: message.version }, ws);
+      }
+      return;
+    }
     if (message.type !== 'cmd') return;
     const id = Number(message.id);
     if (!this.bridge || this.bridge.readyState !== WebSocket.OPEN) {
@@ -369,10 +411,10 @@ export class Link extends EventEmitter {
     this.bridge.send(JSON.stringify({ type: 'cmd', id: relayId, name: String(message.name), args: message.args ?? null }));
   }
 
-  private broadcast(message: unknown): void {
+  private broadcast(message: unknown, except?: WebSocket): void {
     const json = JSON.stringify(message);
     for (const [ws, peer] of this.peers) {
-      if (peer.role === 'controller' && ws.readyState === WebSocket.OPEN) ws.send(json);
+      if (ws !== except && peer.role === 'controller' && ws.readyState === WebSocket.OPEN) ws.send(json);
     }
   }
 
@@ -415,6 +457,8 @@ export class Link extends EventEmitter {
         this.applyProgress(normalizeProgress(message));
       } else if (message.type === 'result') {
         this.settle(Number(message.id), message);
+      } else if (message.type === 'updated') {
+        if (typeof message.version === 'string' && VERSION.test(message.version)) this.emit('updated', message.version);
       }
     });
     ws.on('close', () => {
@@ -424,7 +468,7 @@ export class Link extends EventEmitter {
       if (this.disposed) return;
       if (welcomed) {
         // The hub window closed. Race the other windows for the port.
-        this.update({ link: 'starting', pairingCode: null, player: null, error: null });
+        this.update({ link: 'starting', pairingCode: null, player: null, error: null, bridgeVersion: null });
         this.restartLater(100 + Math.random() * 600);
         return;
       }
@@ -434,6 +478,7 @@ export class Link extends EventEmitter {
           link: 'error',
           pairingCode: null,
           player: null,
+          bridgeVersion: null,
           error: 'port_in_use',
         });
       }
@@ -610,5 +655,6 @@ function normalizeSession(input: unknown): Session {
     pairingCode: /^\d{4}$/.test(str(s.pairingCode, 8)) ? str(s.pairingCode, 8) : null,
     player: normalizePlayer(s.player),
     error: s.error ? errorCode(s.error) : null,
+    bridgeVersion: typeof s.bridgeVersion === 'string' && VERSION.test(s.bridgeVersion) ? s.bridgeVersion : null,
   };
 }

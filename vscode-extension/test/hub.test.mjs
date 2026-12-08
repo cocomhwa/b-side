@@ -215,6 +215,43 @@ await step('state changes reach the second window', async () => {
   await waitFor(() => second.session.player?.track?.videoId === 'zzz999', 'mirrored change');
 });
 
+await step('the Chrome extension version is known to every window', async () => {
+  assert.equal(hub.session.bridgeVersion, null, 'a version that does not look like one is not passed on');
+  const versioned = new WebSocket(`ws://127.0.0.1:${port}`, { origin: EXTENSION_ORIGIN });
+  const received = [];
+  versioned.on('open', () => versioned.send(JSON.stringify({ type: 'hello', role: 'bridge', token, version: '1.4.2' })));
+  versioned.on('message', (raw) => received.push(JSON.parse(raw.toString())));
+  await waitFor(() => hub.session.bridgeVersion === '1.4.2', 'version on the hub');
+  await waitFor(() => second.session.bridgeVersion === '1.4.2', 'version on the second window');
+  // The newer connection replaced the old stand-in; keep using the new one below.
+  bridge = { ws: versioned, messages: received, send: (message) => versioned.send(JSON.stringify(message)), find: (type) => received.find((m) => m.type === type), get closed() { return versioned.readyState === 3 ? 1 : null; } };
+  bridge.send({ type: 'state', state: sampleState });
+});
+
+await step('either window can ask the Chrome extension to reload itself', async () => {
+  assert.equal(hub.reloadBridge(), true);
+  await waitFor(() => bridge.messages.filter((m) => m.type === 'reload').length === 1, 'reload from the hub');
+  assert.equal(second.reloadBridge(), true);
+  await waitFor(() => bridge.messages.filter((m) => m.type === 'reload').length === 2, 'reload through the hub');
+  assert.deepEqual(bridge.messages.filter((m) => m.type === 'reload'), [{ type: 'reload' }, { type: 'reload' }], 'the request carries nothing but its name');
+});
+
+await step('an update announced by one window reaches the others', async () => {
+  const seen = { hub: [], second: [] };
+  hub.on('updated', (version) => seen.hub.push(version));
+  second.on('updated', (version) => seen.second.push(version));
+  second.announceUpdate('2.0.0');
+  await waitFor(() => seen.hub.length === 1, 'announcement on the hub');
+  assert.deepEqual(seen, { hub: ['2.0.0'], second: [] }, 'the one who announced is not told back');
+  hub.announceUpdate('2.1.0');
+  await waitFor(() => seen.second.length === 1, 'announcement on the second window');
+  assert.deepEqual(seen.second, ['2.1.0']);
+  hub.announceUpdate('not a version; rm -rf');
+  second.announceUpdate('<b>9</b>');
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.deepEqual(seen, { hub: ['2.0.0'], second: ['2.1.0'] }, 'only something that looks like a version is passed on');
+});
+
 await step('when the hub window closes, the other window takes over', async () => {
   hub.dispose();
   await waitFor(() => bridge.closed !== null, 'bridge dropped');

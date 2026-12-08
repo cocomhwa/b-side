@@ -171,6 +171,12 @@ function onHubMessage(ws, message) {
         }
       }
       break;
+    case 'reload':
+      // B-Side updated this extension's files on disk (bside update) and asks it to
+      // load them. Only an approved connection can ask, and all it causes is that
+      // Chrome reads this extension's own folder again.
+      chrome.storage.local.set({ reloadPages: true }).then(() => chrome.runtime.reload());
+      break;
     case 'denied':
       link = 'denied';
       pairCode = null;
@@ -191,6 +197,20 @@ function onHubMessage(ws, message) {
       break;
   }
 }
+
+// --------------------------------------------------- after an update of itself
+
+// Open YouTube Music windows still run the previous version's page script, and
+// a new one can only start with the page. So right after this extension was
+// reloaded for an update, those windows are reloaded once.
+chrome.storage.local.get(['reloadPages']).then(async (stored) => {
+  if (!stored.reloadPages) return;
+  await chrome.storage.local.remove('reloadPages');
+  const tabs = await chrome.tabs.query({ url: 'https://music.youtube.com/*' });
+  for (const tab of tabs) {
+    if (tab.id !== undefined) chrome.tabs.reload(tab.id);
+  }
+});
 
 // ------------------------------------------------------------ popup, badge
 

@@ -47,6 +47,10 @@ jobs:
           cp vscode-extension/*.vsix release/
           cp cli/dist/bside.js "release/bside-$VERSION.js"
           (cd chrome-extension && zip -r "../release/chrome-extension-$VERSION.zip" .)
+          # The same extension as one JSON file, which `bside update` installs from.
+          node tools/bundle-chrome.mjs "release/chrome-extension-$VERSION.json"
+          # `bside update` checks every file it downloads against this list.
+          (cd release && sha256sum -- * > SHA256SUMS && cat SHA256SUMS)
 
       - name: Create the GitHub release
         env:

@@ -108,6 +108,8 @@ export interface Session {
   player: PlayerState | null;
   /** A short code such as `port_in_use`; the UI turns it into text. */
   error: string | null;
+  /** The version of the connected Chrome extension, when it is connected and said so. */
+  bridgeVersion: string | null;
 }
 
-export const EMPTY_SESSION: Session = { link: 'starting', pairingCode: null, player: null, error: null };
+export const EMPTY_SESSION: Session = { link: 'starting', pairingCode: null, player: null, error: null, bridgeVersion: null };
