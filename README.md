@@ -18,7 +18,6 @@ B-Side puts a player beside your work, so you never have to switch windows to sk
 | --- | --- | --- |
 | VS Code (and editors built on it, such as Cursor) | A sidebar, status bar controls, commands | Available |
 | Terminal | `bside`: a full-screen player with mouse support, and one-line commands | Available |
-| Claude Code | A panel beside the conversation | Planned |
 
 Every place shows the same player at the same time, and one approval of the Chrome extension covers all of them.
 
