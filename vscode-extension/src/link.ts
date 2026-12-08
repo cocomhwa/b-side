@@ -430,7 +430,7 @@ export class Link extends EventEmitter {
           link: 'error',
           pairingCode: null,
           player: null,
-          error: `포트 ${port}을 다른 프로그램이 사용 중입니다. 설정에서 ytmSidebar.port를 바꾸고 Chrome 확장 프로그램 팝업에서도 같은 값으로 맞춰 주세요.`,
+          error: `포트 ${port}을 다른 프로그램이 사용 중입니다. 설정에서 bside.port를 바꾸고 Chrome 확장 프로그램 팝업에서도 같은 값으로 맞춰 주세요.`,
         });
       }
       this.restartLater(this.failures >= 3 ? 5000 : 300 + Math.random() * 500);

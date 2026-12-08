@@ -6,8 +6,8 @@ import { Playlist, SearchResult, Session } from './protocol';
 import { StatusBar } from './statusBar';
 import { PlayerView, PlaylistsState } from './view';
 
-const TOKEN_KEY = 'ytm.token';
-const PLAYLISTS_KEY = 'ytm.playlists';
+const TOKEN_KEY = 'bside.token';
+const PLAYLISTS_KEY = 'bside.playlists';
 const LIKED_PLAYLIST: Playlist = { id: 'LM', title: '좋아요 표시한 음악', subtitle: '', thumbnail: null };
 
 /** What VS Code passes to a command run from the sidebar's right-click menu. */
@@ -19,8 +19,8 @@ interface MenuContext {
 }
 
 export function activate(context: vscode.ExtensionContext): void {
-  const output = vscode.window.createOutputChannel('YouTube Music Sidebar');
-  const settings = () => vscode.workspace.getConfiguration('ytmSidebar');
+  const output = vscode.window.createOutputChannel('B-Side');
+  const settings = () => vscode.workspace.getConfiguration('bside');
   const log = (message: string) => output.appendLine(`[${new Date().toLocaleTimeString()}] ${message}`);
 
   // The secret the Chrome extension must present. Kept in the OS keychain.
@@ -57,7 +57,7 @@ export function activate(context: vscode.ExtensionContext): void {
   function run(name: string, args?: unknown): void {
     if (!link) return;
     link.send(name, args).catch((error: Error) => {
-      vscode.window.setStatusBarMessage(`YouTube Music: ${error.message}`, 4000);
+      vscode.window.setStatusBarMessage(`B-Side: ${error.message}`, 4000);
     });
   }
 
@@ -153,26 +153,26 @@ export function activate(context: vscode.ExtensionContext): void {
   }
 
   const commands: Record<string, (arg?: MenuContext) => unknown> = {
-    'ytm.playPause': () => run('playPause'),
-    'ytm.next': () => run('next'),
-    'ytm.previous': () => run('previous'),
-    'ytm.toggleLike': () => run('toggleLike'),
-    'ytm.volumeUp': () => run('volumeBy', { delta: 10 }),
-    'ytm.volumeDown': () => run('volumeBy', { delta: -10 }),
-    'ytm.toggleMute': () => run('toggleMute'),
-    'ytm.shuffle': () => run('shuffle'),
-    'ytm.cycleRepeat': () => run('cycleRepeat'),
-    'ytm.search': () => view.focusSearch(),
-    'ytm.refresh': () => refreshPlaylists(),
-    'ytm.openApp': () => openMusicApp(),
-    'ytm.showLog': () => output.show(),
-    'ytm.copyLink': () => {
+    'bside.playPause': () => run('playPause'),
+    'bside.next': () => run('next'),
+    'bside.previous': () => run('previous'),
+    'bside.toggleLike': () => run('toggleLike'),
+    'bside.volumeUp': () => run('volumeBy', { delta: 10 }),
+    'bside.volumeDown': () => run('volumeBy', { delta: -10 }),
+    'bside.toggleMute': () => run('toggleMute'),
+    'bside.shuffle': () => run('shuffle'),
+    'bside.cycleRepeat': () => run('cycleRepeat'),
+    'bside.search': () => view.focusSearch(),
+    'bside.refresh': () => refreshPlaylists(),
+    'bside.openApp': () => openMusicApp(),
+    'bside.showLog': () => output.show(),
+    'bside.copyLink': () => {
       const videoId = currentVideoId();
       if (videoId) return copy(`https://music.youtube.com/watch?v=${encodeURIComponent(videoId)}`);
       vscode.window.setStatusBarMessage('재생 중인 곡이 없습니다', 2500);
       return undefined;
     },
-    'ytm.resetPairing': async () => {
+    'bside.resetPairing': async () => {
       const choice = await vscode.window.showWarningMessage(
         'Chrome 확장 프로그램과의 연결을 초기화할까요? 다음 연결 때 다시 승인해야 합니다.',
         { modal: true },
@@ -181,22 +181,22 @@ export function activate(context: vscode.ExtensionContext): void {
       // Deleting the secret restarts the connection in every window (see onDidChange below).
       if (choice === '초기화') await context.secrets.delete(TOKEN_KEY);
     },
-    'ytm.ctx.play': (arg) => {
+    'bside.ctx.play': (arg) => {
       if (!arg) return;
       if (arg.webviewSection === 'playlist' && arg.playlistId) run('playVideo', { playlistId: arg.playlistId });
       else if (arg.webviewSection === 'searchItem' && arg.videoId) run('playVideo', { videoId: arg.videoId });
       else if (typeof arg.index === 'number') run('playQueueIndex', { index: arg.index });
     },
-    'ytm.ctx.playNext': (arg) => {
+    'bside.ctx.playNext': (arg) => {
       if (arg?.videoId) run('queueAdd', { videoId: arg.videoId, where: 'next' });
     },
-    'ytm.ctx.addToQueue': (arg) => {
+    'bside.ctx.addToQueue': (arg) => {
       if (arg?.videoId) run('queueAdd', { videoId: arg.videoId, where: 'end' });
     },
-    'ytm.ctx.removeFromQueue': (arg) => {
+    'bside.ctx.removeFromQueue': (arg) => {
       if (typeof arg?.index === 'number') run('queueRemove', { index: arg.index });
     },
-    'ytm.ctx.copyLink': (arg) => {
+    'bside.ctx.copyLink': (arg) => {
       if (arg?.playlistId) return copy(`https://music.youtube.com/playlist?list=${encodeURIComponent(arg.playlistId)}`);
       const videoId = arg?.videoId || currentVideoId();
       if (videoId) return copy(`https://music.youtube.com/watch?v=${encodeURIComponent(videoId)}`);
@@ -215,9 +215,9 @@ export function activate(context: vscode.ExtensionContext): void {
       webviewOptions: { retainContextWhenHidden: true },
     }),
     vscode.workspace.onDidChangeConfiguration((event) => {
-      if (event.affectsConfiguration('ytmSidebar.port')) startLink();
-      if (event.affectsConfiguration('ytmSidebar.statusBar')) statusBar.setEnabled(settings().get('statusBar', true));
-      if (event.affectsConfiguration('ytmSidebar.queuePreviewCount')) view.postConfig();
+      if (event.affectsConfiguration('bside.port')) startLink();
+      if (event.affectsConfiguration('bside.statusBar')) statusBar.setEnabled(settings().get('statusBar', true));
+      if (event.affectsConfiguration('bside.queuePreviewCount')) view.postConfig();
     }),
     context.secrets.onDidChange(async (event) => {
       if (event.key !== TOKEN_KEY) return;

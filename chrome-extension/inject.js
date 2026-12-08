@@ -18,8 +18,8 @@
 (() => {
   'use strict';
 
-  if (window.__ytmSidebarInjected) return;
-  window.__ytmSidebarInjected = true;
+  if (window.__bsideInjected) return;
+  window.__bsideInjected = true;
 
   const TO_PAGE = 'to-page';
   const FROM_PAGE = 'from-page';

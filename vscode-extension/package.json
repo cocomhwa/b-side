@@ -1,18 +1,26 @@
 {
-  "name": "ytm-sidebar",
-  "displayName": "YouTube Music Sidebar",
-  "description": "Chrome에서 실행 중인 YouTube Music을 VS Code 사이드바에서 조작합니다.",
+  "name": "b-side",
+  "displayName": "B-Side",
+  "description": "사이드바에서 YouTube Music을 조작하는 리모컨. Chrome에서 재생 중인 YouTube Music과 연결됩니다 (비공식).",
   "version": "0.1.0",
-  "publisher": "local",
+  "publisher": "cocomhwa",
   "private": true,
   "license": "GPL-3.0-only",
   "repository": {
     "type": "git",
-    "url": "https://github.com/cocomhwa/ytm-sidebar.git"
+    "url": "https://github.com/cocomhwa/b-side.git"
   },
   "bugs": {
-    "url": "https://github.com/cocomhwa/ytm-sidebar/issues"
+    "url": "https://github.com/cocomhwa/b-side/issues"
   },
+  "homepage": "https://github.com/cocomhwa/b-side#readme",
+  "keywords": [
+    "youtube music",
+    "music",
+    "player",
+    "sidebar",
+    "remote"
+  ],
   "engines": {
     "vscode": "^1.90.0"
   },
@@ -27,219 +35,219 @@
     "viewsContainers": {
       "activitybar": [
         {
-          "id": "ytm",
-          "title": "YouTube Music",
+          "id": "bside",
+          "title": "B-Side",
           "icon": "media/activity.svg"
         }
       ]
     },
     "views": {
-      "ytm": [
+      "bside": [
         {
           "type": "webview",
-          "id": "ytm.player",
+          "id": "bside.player",
           "name": "플레이어"
         }
       ]
     },
     "commands": [
       {
-        "command": "ytm.playPause",
+        "command": "bside.playPause",
         "title": "재생/일시정지",
-        "category": "YouTube Music"
+        "category": "B-Side"
       },
       {
-        "command": "ytm.next",
+        "command": "bside.next",
         "title": "다음 곡",
-        "category": "YouTube Music"
+        "category": "B-Side"
       },
       {
-        "command": "ytm.previous",
+        "command": "bside.previous",
         "title": "이전 곡",
-        "category": "YouTube Music"
+        "category": "B-Side"
       },
       {
-        "command": "ytm.toggleLike",
+        "command": "bside.toggleLike",
         "title": "좋아요 전환",
-        "category": "YouTube Music"
+        "category": "B-Side"
       },
       {
-        "command": "ytm.volumeUp",
+        "command": "bside.volumeUp",
         "title": "볼륨 올리기",
-        "category": "YouTube Music"
+        "category": "B-Side"
       },
       {
-        "command": "ytm.volumeDown",
+        "command": "bside.volumeDown",
         "title": "볼륨 내리기",
-        "category": "YouTube Music"
+        "category": "B-Side"
       },
       {
-        "command": "ytm.toggleMute",
+        "command": "bside.toggleMute",
         "title": "음소거 전환",
-        "category": "YouTube Music"
+        "category": "B-Side"
       },
       {
-        "command": "ytm.shuffle",
+        "command": "bside.shuffle",
         "title": "큐 셔플",
-        "category": "YouTube Music"
+        "category": "B-Side"
       },
       {
-        "command": "ytm.cycleRepeat",
+        "command": "bside.cycleRepeat",
         "title": "반복 모드 전환",
-        "category": "YouTube Music"
+        "category": "B-Side"
       },
       {
-        "command": "ytm.search",
+        "command": "bside.search",
         "title": "노래 검색",
-        "category": "YouTube Music",
+        "category": "B-Side",
         "icon": "$(search)"
       },
       {
-        "command": "ytm.refresh",
+        "command": "bside.refresh",
         "title": "새로고침",
-        "category": "YouTube Music",
+        "category": "B-Side",
         "icon": "$(refresh)"
       },
       {
-        "command": "ytm.openApp",
+        "command": "bside.openApp",
         "title": "YouTube Music 앱 열기",
-        "category": "YouTube Music"
+        "category": "B-Side"
       },
       {
-        "command": "ytm.copyLink",
+        "command": "bside.copyLink",
         "title": "현재 곡 링크 복사",
-        "category": "YouTube Music"
+        "category": "B-Side"
       },
       {
-        "command": "ytm.resetPairing",
+        "command": "bside.resetPairing",
         "title": "Chrome 확장 프로그램 연결 초기화",
-        "category": "YouTube Music"
+        "category": "B-Side"
       },
       {
-        "command": "ytm.showLog",
+        "command": "bside.showLog",
         "title": "로그 보기",
-        "category": "YouTube Music"
+        "category": "B-Side"
       },
       {
-        "command": "ytm.ctx.play",
+        "command": "bside.ctx.play",
         "title": "지금 재생"
       },
       {
-        "command": "ytm.ctx.playNext",
+        "command": "bside.ctx.playNext",
         "title": "다음에 재생"
       },
       {
-        "command": "ytm.ctx.addToQueue",
+        "command": "bside.ctx.addToQueue",
         "title": "큐 맨 뒤에 추가"
       },
       {
-        "command": "ytm.ctx.removeFromQueue",
+        "command": "bside.ctx.removeFromQueue",
         "title": "큐에서 삭제"
       },
       {
-        "command": "ytm.ctx.copyLink",
+        "command": "bside.ctx.copyLink",
         "title": "링크 복사"
       }
     ],
     "menus": {
       "view/title": [
         {
-          "command": "ytm.search",
-          "when": "view == ytm.player",
+          "command": "bside.search",
+          "when": "view == bside.player",
           "group": "navigation@1"
         },
         {
-          "command": "ytm.refresh",
-          "when": "view == ytm.player",
+          "command": "bside.refresh",
+          "when": "view == bside.player",
           "group": "navigation@2"
         },
         {
-          "command": "ytm.openApp",
-          "when": "view == ytm.player",
+          "command": "bside.openApp",
+          "when": "view == bside.player",
           "group": "1_app@1"
         },
         {
-          "command": "ytm.copyLink",
-          "when": "view == ytm.player",
+          "command": "bside.copyLink",
+          "when": "view == bside.player",
           "group": "1_app@2"
         },
         {
-          "command": "ytm.resetPairing",
-          "when": "view == ytm.player",
+          "command": "bside.resetPairing",
+          "when": "view == bside.player",
           "group": "2_conn@1"
         },
         {
-          "command": "ytm.showLog",
-          "when": "view == ytm.player",
+          "command": "bside.showLog",
+          "when": "view == bside.player",
           "group": "2_conn@2"
         }
       ],
       "webview/context": [
         {
-          "command": "ytm.ctx.play",
-          "when": "webviewId == 'ytm.player' && webviewSection =~ /^(queueItem|automixItem|searchItem|playlist)$/",
+          "command": "bside.ctx.play",
+          "when": "webviewId == 'bside.player' && webviewSection =~ /^(queueItem|automixItem|searchItem|playlist)$/",
           "group": "1_play@1"
         },
         {
-          "command": "ytm.ctx.playNext",
-          "when": "webviewId == 'ytm.player' && webviewSection == 'searchItem'",
+          "command": "bside.ctx.playNext",
+          "when": "webviewId == 'bside.player' && webviewSection == 'searchItem'",
           "group": "1_play@2"
         },
         {
-          "command": "ytm.ctx.addToQueue",
-          "when": "webviewId == 'ytm.player' && webviewSection == 'searchItem'",
+          "command": "bside.ctx.addToQueue",
+          "when": "webviewId == 'bside.player' && webviewSection == 'searchItem'",
           "group": "1_play@3"
         },
         {
-          "command": "ytm.ctx.removeFromQueue",
-          "when": "webviewId == 'ytm.player' && webviewSection == 'queueItem'",
+          "command": "bside.ctx.removeFromQueue",
+          "when": "webviewId == 'bside.player' && webviewSection == 'queueItem'",
           "group": "2_edit@1"
         },
         {
-          "command": "ytm.ctx.copyLink",
-          "when": "webviewId == 'ytm.player' && webviewSection =~ /^(queueItem|automixItem|searchItem|playlist|now)$/",
+          "command": "bside.ctx.copyLink",
+          "when": "webviewId == 'bside.player' && webviewSection =~ /^(queueItem|automixItem|searchItem|playlist|now)$/",
           "group": "3_share@1"
         }
       ],
       "commandPalette": [
         {
-          "command": "ytm.ctx.play",
+          "command": "bside.ctx.play",
           "when": "false"
         },
         {
-          "command": "ytm.ctx.playNext",
+          "command": "bside.ctx.playNext",
           "when": "false"
         },
         {
-          "command": "ytm.ctx.addToQueue",
+          "command": "bside.ctx.addToQueue",
           "when": "false"
         },
         {
-          "command": "ytm.ctx.removeFromQueue",
+          "command": "bside.ctx.removeFromQueue",
           "when": "false"
         },
         {
-          "command": "ytm.ctx.copyLink",
+          "command": "bside.ctx.copyLink",
           "when": "false"
         }
       ]
     },
     "configuration": {
-      "title": "YouTube Music Sidebar",
+      "title": "B-Side",
       "properties": {
-        "ytmSidebar.port": {
+        "bside.port": {
           "type": "number",
           "default": 47821,
           "minimum": 1024,
           "maximum": 65535,
           "description": "Chrome 확장 프로그램과 통신하는 로컬 포트입니다. 바꾸면 Chrome 확장 프로그램 팝업에서도 같은 값으로 맞춰야 합니다."
         },
-        "ytmSidebar.statusBar": {
+        "bside.statusBar": {
           "type": "boolean",
           "default": true,
           "description": "하단 상태바에 현재 곡과 재생 버튼을 표시합니다."
         },
-        "ytmSidebar.queuePreviewCount": {
+        "bside.queuePreviewCount": {
           "type": "number",
           "default": 5,
           "minimum": 1,
@@ -253,6 +261,7 @@
     "build": "node esbuild.mjs",
     "watch": "node esbuild.mjs --watch",
     "typecheck": "tsc --noEmit",
+    "pretest": "npm run build",
     "test": "node test/hub.test.mjs && node test/activate.test.mjs && node ../tools/test-inject.mjs",
     "package": "npm run build && vsce package --no-dependencies"
   },

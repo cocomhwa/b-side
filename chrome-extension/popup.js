@@ -44,7 +44,7 @@ function render(status) {
     default:
       dot.classList.add('wait');
       headline.textContent = 'VS Code를 찾는 중';
-      detail.textContent = 'VS Code가 실행 중이고 YouTube Music Sidebar 익스텐션이 켜져 있는지 확인해 주세요.';
+      detail.textContent = 'VS Code가 실행 중이고 B-Side 익스텐션이 켜져 있는지 확인해 주세요.';
       break;
   }
 

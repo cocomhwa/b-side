@@ -1,6 +1,6 @@
-# YouTube Music Sidebar
+# B-Side
 
-Chrome에서 실행 중인 YouTube Music(웹 앱)을 VS Code 사이드바에서 조작합니다.
+**YouTube Music in your sidebar.** Chrome에서 실행 중인 YouTube Music(웹 앱)을 VS Code 사이드바에서 조작합니다.
 음악은 Chrome이 재생하고, VS Code는 리모컨 역할을 합니다.
 
 > 이 프로젝트는 Google 또는 YouTube와 관련이 없는 개인 프로젝트입니다. YouTube Music은 Google LLC의 상표입니다.
@@ -14,7 +14,7 @@ Chrome에서 실행 중인 YouTube Music(웹 앱)을 VS Code 사이드바에서 
 - 재생목록: 내 라이브러리의 재생목록을 클릭해서 재생
 - 검색: 노래를 찾아 바로 재생하거나 "다음에 재생"으로 큐에 추가
 - 상태바: 사이드바를 닫아도 현재 곡과 재생 버튼 표시
-- 명령 팔레트: `YouTube Music:` 으로 시작하는 명령 (단축키는 직접 지정)
+- 명령 팔레트: `B-Side:` 로 시작하는 명령 (단축키는 직접 지정)
 - VS Code 창을 여러 개 열어도 모든 창이 같은 플레이어를 보여줍니다.
 
 ## 구조
@@ -33,7 +33,7 @@ VS Code
 
 두 가지를 설치해야 합니다. [Releases](../../releases) 페이지에서 최신 버전의 파일 두 개를 내려받으세요.
 
-- `ytm-sidebar-<버전>.vsix`: VS Code 익스텐션
+- `b-side-<버전>.vsix`: VS Code 익스텐션
 - `chrome-extension-<버전>.zip`: Chrome 확장 프로그램
 
 ### 1. YouTube Music을 Chrome 앱으로 설치
@@ -50,14 +50,14 @@ Chrome에서 <https://music.youtube.com> 을 열고 로그인한 뒤, 주소창�
 ### 3. VS Code 익스텐션 설치
 
 ```bash
-code --install-extension ytm-sidebar-<버전>.vsix
+code --install-extension b-side-<버전>.vsix
 ```
 
 또는 VS Code의 확장 보기에서 `…` → **VSIX에서 설치**를 선택합니다.
 
 ### 4. 연결 승인 (최초 1회)
 
-YouTube Music을 연 상태에서 VS Code 사이드바의 YouTube Music 아이콘을 누르면 4자리 코드가 보입니다. Chrome의 확장 프로그램 아이콘에 같은 숫자가 표시되어 있으면 **허용**을 누릅니다.
+YouTube Music을 연 상태에서 VS Code 사이드바의 B-Side 아이콘을 누르면 4자리 코드가 보입니다. Chrome의 확장 프로그램 아이콘에 같은 숫자가 표시되어 있으면 **허용**을 누릅니다.
 
 <img src="docs/screenshot-pairing.png" alt="연결 승인 화면" width="300">
 

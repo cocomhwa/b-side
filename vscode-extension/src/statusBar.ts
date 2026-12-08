@@ -21,10 +21,10 @@ export class StatusBar implements vscode.Disposable {
       created.tooltip = tooltip;
       return created;
     };
-    this.previous = item(-1000, 'ytm.previous', '$(chevron-left)', '이전 곡');
-    this.toggle = item(-1001, 'ytm.playPause', '$(play)', '재생');
-    this.next = item(-1002, 'ytm.next', '$(chevron-right)', '다음 곡');
-    this.title = item(-1003, 'ytm.player.focus', '', 'YouTube Music 사이드바 열기');
+    this.previous = item(-1000, 'bside.previous', '$(chevron-left)', '이전 곡');
+    this.toggle = item(-1001, 'bside.playPause', '$(play)', '재생');
+    this.next = item(-1002, 'bside.next', '$(chevron-right)', '다음 곡');
+    this.title = item(-1003, 'bside.player.focus', '', 'B-Side 사이드바 열기');
   }
 
   setEnabled(enabled: boolean): void {

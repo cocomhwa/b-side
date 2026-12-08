@@ -184,7 +184,7 @@ await step('activates and registers every command the manifest declares', async 
   extension.activate(context);
   const declared = manifest.contributes.commands.map((c) => c.command).sort();
   assert.deepEqual([...registered.keys()].sort(), declared);
-  assert.equal(providerOptions.id, manifest.contributes.views.ytm[0].id);
+  assert.equal(providerOptions.id, manifest.contributes.views.bside[0].id);
 });
 
 await step('every menu entry points at a declared command', () => {
@@ -229,8 +229,8 @@ await step('a new Chrome extension triggers an approval prompt showing the code'
   await new Promise((resolve) => setTimeout(resolve, 150));
   assert.equal(bridge.closed, null, 'the first connection was dropped');
   assert.equal(infoMessages.filter((m) => m.message).length, 1, 'asked for approval more than once');
-  assert.equal(bridge.find('paired').token, secrets.get('ytm.token'));
-  assert.match(secrets.get('ytm.token'), /^[0-9a-f]{64}$/);
+  assert.equal(bridge.find('paired').token, secrets.get('bside.token'));
+  assert.match(secrets.get('bside.token'), /^[0-9a-f]{64}$/);
 });
 
 await step('state reaches the sidebar and the status bar; playlists are fetched once', async () => {
@@ -239,7 +239,7 @@ await step('state reaches the sidebar and the status bar; playlists are fetched 
   const title = await waitFor(() => statusItems.find((i) => i.text.includes('새벽 코딩')), 'status bar title');
   assert.ok(title.visible);
   assert.ok(!title.text.includes('$(flame)'), 'song titles cannot inject status bar icons');
-  assert.equal(statusItems.find((i) => i.command === 'ytm.playPause').text, '$(debug-pause)');
+  assert.equal(statusItems.find((i) => i.command === 'bside.playPause').text, '$(debug-pause)');
   await waitFor(() => bridge.command('getPlaylists'), 'getPlaylists');
   const lists = await waitFor(() => webviewPosts.find((m) => m.type === 'playlists' && m.playlists.items.length === 2), 'playlists');
   assert.deepEqual(lists.playlists.items.map((p) => p.id), ['LM', 'PLabc']);
@@ -257,18 +257,18 @@ await step('sidebar commands are forwarded; anything not on the list is dropped'
 });
 
 await step('palette and menu commands work', async () => {
-  registered.get('ytm.next')();
-  registered.get('ytm.volumeUp')();
-  registered.get('ytm.ctx.removeFromQueue')({ webviewSection: 'queueItem', index: 0 });
-  registered.get('ytm.ctx.play')({ webviewSection: 'playlist', playlistId: 'PLabc' });
+  registered.get('bside.next')();
+  registered.get('bside.volumeUp')();
+  registered.get('bside.ctx.removeFromQueue')({ webviewSection: 'queueItem', index: 0 });
+  registered.get('bside.ctx.play')({ webviewSection: 'playlist', playlistId: 'PLabc' });
   await waitFor(() => bridge.command('playVideo'), 'playVideo');
   assert.ok(bridge.command('next'));
   assert.deepEqual(bridge.command('volumeBy').args, { delta: 10 });
   assert.deepEqual(bridge.command('queueRemove').args, { index: 0 });
   assert.deepEqual(bridge.command('playVideo').args, { playlistId: 'PLabc' });
-  await registered.get('ytm.copyLink')();
+  await registered.get('bside.copyLink')();
   assert.equal(clipboard, 'https://music.youtube.com/watch?v=abc123');
-  await registered.get('ytm.ctx.copyLink')({ webviewSection: 'playlist', playlistId: 'PLabc' });
+  await registered.get('bside.ctx.copyLink')({ webviewSection: 'playlist', playlistId: 'PLabc' });
   assert.equal(clipboard, 'https://music.youtube.com/playlist?list=PLabc');
 });
 
@@ -280,8 +280,8 @@ await step('search results come back to the sidebar', async () => {
 });
 
 await step('resetting the connection forces a new approval', async () => {
-  const oldToken = secrets.get('ytm.token');
-  await context.secrets.delete('ytm.token'); // what the reset command does after confirmation
+  const oldToken = secrets.get('bside.token');
+  await context.secrets.delete('bside.token'); // what the reset command does after confirmation
   await waitFor(() => bridge.closed !== null, 'old connection dropped');
   answerPairing = '거부';
   const again = await (async () => {
@@ -296,7 +296,7 @@ await step('resetting the connection forces a new approval', async () => {
   })();
   assert.equal(again.find('welcome'), undefined, 'old token must not be accepted');
   await waitFor(() => again.find('denied'), 'denied');
-  assert.notEqual(secrets.get('ytm.token'), oldToken);
+  assert.notEqual(secrets.get('bside.token'), oldToken);
 });
 
 for (const item of context.subscriptions) item.dispose();

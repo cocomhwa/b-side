@@ -39,7 +39,7 @@ const SIDEBAR_COMMANDS = new Set([
 ]);
 
 export class PlayerView implements vscode.WebviewViewProvider {
-  static readonly viewType = 'ytm.player';
+  static readonly viewType = 'bside.player';
 
   private view: vscode.WebviewView | undefined;
   private wantsSearchFocus = false;
