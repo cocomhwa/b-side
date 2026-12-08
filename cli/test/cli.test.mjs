@@ -483,7 +483,10 @@ await step('the full-screen player runs in a real terminal: draws, takes keys, a
     run = await inTerminal(
       [
         [(out) => visible(out).includes('Midnight Commit'), 'n'],
-        [(out) => visible(out).includes('▶ Semicolon Nights'), '/'],
+        // Mouse: a click on ">>" in the controls line (row 7, column 14), then on the second song of the queue (row 11).
+        [(out) => visible(out).includes('▶ Semicolon Nights'), '\x1b[<0;14;7M\x1b[<0;14;7m'],
+        [() => chrome.commands.filter((c) => c.name === 'next').length === 2, '\x1b[<0;10;11M\x1b[<0;10;11m'],
+        [() => chrome.commands.some((c) => c.name === 'playQueueIndex'), '/'],
         [(out) => visible(out).includes('Search:'), 'found\r'],
         [(out) => visible(out).includes('Found Song'), '\r'],
         // f: the next filter (Songs). The playlist result disappears.
@@ -516,6 +519,11 @@ await step('the full-screen player runs in a real terminal: draws, takes keys, a
     assert.ok(text.includes(expected), `never showed: ${expected}`);
   }
   assert.deepEqual(chrome.commands.find((c) => c.name === 'next'), { name: 'next', args: null });
+  assert.ok(run.output.includes('\x1b[?1000h') && run.output.includes('\x1b[?1006h'), 'mouse reports were not turned on');
+  assert.ok(run.output.lastIndexOf('\x1b[?1000l') > run.output.lastIndexOf('\x1b[?1000h'), 'mouse reports were left on at exit');
+  assert.equal(chrome.commands.filter((c) => c.name === 'next').length, 2, 'the n key, then a click on >>');
+  assert.deepEqual(chrome.commands.find((c) => c.name === 'playQueueIndex'), { name: 'playQueueIndex', args: { index: 2 } }, 'a click on the second upcoming song plays it');
+  assert.ok(!run.output.includes('\x1b]1337'), 'no picture may be sent to a terminal that cannot show one');
   assert.deepEqual(chrome.commands.find((c) => c.name === 'find'), { name: 'find', args: { query: 'found', params: null } });
   const opened = chrome.commands.findIndex((c) => c.name === 'getPlaylistTracks');
   assert.deepEqual(chrome.commands[opened], { name: 'getPlaylistTracks', args: { playlistId: 'PLabc' } });

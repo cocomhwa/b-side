@@ -1,5 +1,5 @@
 {
-  "description": "YouTube Music in your sidebar: a remote for YouTube Music running in Chrome (unofficial).",
+  "description": "YouTube Music on the side of wherever you work: a player in your sidebar for YouTube Music running in Chrome (unofficial).",
   "command.playPause": "Play/Pause",
   "command.next": "Next Song",
   "command.previous": "Previous Song",

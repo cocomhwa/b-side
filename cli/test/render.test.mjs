@@ -152,7 +152,7 @@ await step('every screen fits every terminal size, in both languages', () => {
 
 await step('the playing screen shows the song, the progress and the lists', () => {
   const text = app.render(screens.playing, { cols: 80, rows: 30, t: korean, paint: plain }).join('\n');
-  for (const expected of ['B-Side', '연결됨', '▶ 새벽 코딩', '파란 고양이 밴드 · 야간 작업', '1:24', '3:41', '전체 반복 · 볼륨 65', '다음 곡 (5)', '세미콜론의 밤', '재생목록', '코딩할 때 듣는 로파이', 'space 재생/정지']) {
+  for (const expected of ['B-Side', '연결됨', '▶ 새벽 코딩', '파란 고양이 밴드 · 야간 작업', '1:24', '3:41', '<<   ||   >>   셔플   전체 반복   -   볼륨 65   +', '다음 곡 (5)', '세미콜론의 밤', '재생목록', '코딩할 때 듣는 로파이', 'space 재생/정지']) {
     assert.ok(text.includes(expected), `missing: ${expected}`);
   }
   assert.ok(!text.includes('이전 곡'), 'songs already played are not listed');
@@ -191,6 +191,145 @@ await step('long lists scroll so the cursor stays visible', () => {
   const many = model({ session: session('connected', { player: player({ queue: Array.from({ length: 60 }, (_, index) => ({ index, videoId: 'v' + index, title: 'Song ' + index, artist: '', duration: '', thumbnail: null, selected: index === 0, automix: false })) }) }), cursor: { queue: 40, playlists: 0, results: 0 } });
   const text = app.render(many, { cols: 80, rows: 24, t: english, paint: plain }).join('\n');
   assert.ok(text.includes('> Song 41'), 'the selected song is off screen');
+});
+
+// --------------------------------------------------------------- mouse
+
+/** The action a click would cause at the first column where `text` appears on screen. */
+function clickOn(screen, text, offset = 0) {
+  const row = screen.lines.findIndex((line) => app.stripAnsi(line).includes(text));
+  assert.ok(row >= 0, `"${text}" is not on screen`);
+  const plain = app.stripAnsi(screen.lines[row]);
+  const col = app.width(plain.slice(0, plain.indexOf(text))) + offset;
+  return app.actionAt(screen.hits, row, col);
+}
+
+await step('clicks: the controls, the progress bar, and the heart', () => {
+  const screen = app.layout(screens.playing, { cols: 90, rows: 30, t: english, paint: plain });
+  assert.deepEqual(clickOn(screen, '<<'), { type: 'previous' });
+  assert.deepEqual(clickOn(screen, '||'), { type: 'toggle' });
+  assert.deepEqual(clickOn(screen, '>>'), { type: 'next' });
+  assert.deepEqual(clickOn(screen, 'shuffle'), { type: 'shuffle' });
+  assert.deepEqual(clickOn(screen, 'Repeat all', 4), { type: 'repeat' });
+  assert.deepEqual(clickOn(screen, 'volume 65'), { type: 'mute' });
+  assert.deepEqual(clickOn(screen, '-   volume'), { type: 'volumeDown' });
+  assert.deepEqual(clickOn(screen, '+'), { type: 'volumeUp' });
+  assert.deepEqual(clickOn(screen, '▶ 새벽'), { type: 'toggle' });
+  assert.deepEqual(clickOn(screen, '♥'), { type: 'like' });
+
+  // The bar: the left end is the start, the right end the end, the middle the middle.
+  const barRow = screen.lines.findIndex((line) => line.includes('━'));
+  const bar = app.stripAnsi(screen.lines[barRow]);
+  const first = bar.search(/[━─]/);
+  const last = bar.length - 1;
+  const at = (col) => app.actionAt(screen.hits, barRow, col);
+  assert.equal(at(first).type, 'seek');
+  assert.ok(at(first).ratio < 0.02 && at(last).ratio > 0.98);
+  assert.ok(Math.abs(at(Math.round((first + last) / 2)).ratio - 0.5) < 0.02);
+  assert.equal(at(first - 1), null, 'left of the bar is not the bar');
+  // Nothing is clickable on empty lines or the keys line.
+  assert.equal(app.actionAt(screen.hits, 1, 5), null);
+  assert.equal(app.actionAt(screen.hits, 29, 5), null);
+});
+
+await step('clicks: songs in the queue, playlists and their play mark, songs inside a playlist', () => {
+  const screen = app.layout(screens['playlist open'], { cols: 90, rows: 34, t: english, paint: plain });
+  assert.deepEqual(clickOn(screen, '세미콜론의 밤'), { type: 'row', list: 'queue', index: 0 });
+  assert.deepEqual(clickOn(screen, 'Type Error'), { type: 'row', list: 'queue', index: 2 });
+  assert.deepEqual(clickOn(screen, 'Up next'), { type: 'focus', list: 'queue' });
+  assert.deepEqual(clickOn(screen, 'Playlists'), { type: 'focus', list: 'playlists' });
+  assert.deepEqual(clickOn(screen, '▾ 코딩할 때'), { type: 'row', list: 'playlists', index: 1 }, 'the playlist itself opens or closes');
+  assert.deepEqual(clickOn(screen, 'Second Track'), { type: 'row', list: 'playlists', index: 3 });
+  const listRow = screen.lines.findIndex((line) => line.includes('▾ 코딩할 때'));
+  const mark = app.width(app.stripAnsi(screen.lines[listRow]).split('▶')[0]);
+  assert.deepEqual(app.actionAt(screen.hits, listRow, mark), { type: 'playAll', list: 'playlists', index: 1 }, 'the mark at the right plays the whole playlist');
+  assert.equal(clickOn(screen, 'Only the first 2 songs'), null, 'a message line does nothing');
+  const songRow = screen.lines.findIndex((line) => line.includes('Second Track'));
+  assert.deepEqual(app.actionAt(screen.hits, songRow, 88), { type: 'row', list: 'playlists', index: 3 }, 'a song has no play-all mark');
+});
+
+await step('clicks: search filters and results', () => {
+  const screen = app.layout(screens['results filtered'], { cols: 100, rows: 30, t: korean, paint: plain });
+  assert.deepEqual(clickOn(screen, '전체   노래'), { type: 'filter', index: -1 }); // the filter line, not "전체 반복" in the controls
+  assert.deepEqual(clickOn(screen, ' 노래 ', 1), { type: 'filter', index: 0 });
+  assert.deepEqual(clickOn(screen, ' 앨범 ', 1), { type: 'filter', index: 2 });
+  assert.deepEqual(clickOn(screen, '검색된 노래'), { type: 'row', list: 'results', index: 0 });
+  assert.deepEqual(clickOn(screen, 'Night Shift'), { type: 'row', list: 'results', index: 2 });
+});
+
+await step('nothing is clickable while typing a search, on the help screen, or before connecting', () => {
+  for (const name of ['typing', 'help', 'waiting', 'pairing', 'port in use']) {
+    const screen = app.layout(screens[name], { cols: 90, rows: 30, t: english, paint: plain });
+    assert.deepEqual(screen.hits, [], name);
+  }
+});
+
+await step('mouse reports are read; releases, drags and other buttons are ignored', () => {
+  assert.deepEqual(app.parseKeys('\x1b[<0;12;5M'), [{ mouse: 'press', row: 4, col: 11 }]);
+  assert.deepEqual(app.parseKeys('\x1b[<0;12;5m'), [], 'a release is not a click');
+  assert.deepEqual(app.parseKeys('\x1b[<64;3;9M\x1b[<65;3;9M'), [{ mouse: 'wheelUp', row: 8, col: 2 }, { mouse: 'wheelDown', row: 8, col: 2 }]);
+  assert.deepEqual(app.parseKeys('\x1b[<2;1;1M\x1b[<1;1;1M\x1b[<32;4;4M'), [], 'right button, middle button, drag');
+  assert.deepEqual(app.parseKeys('\x1b[<4;7;2M'), [{ mouse: 'press', row: 1, col: 6 }], 'a click with Shift held is still a click');
+  assert.deepEqual(app.parseKeys('q\x1b[<0;1;1Mn'), [{ char: 'q' }, { mouse: 'press', row: 0, col: 0 }, { char: 'n' }]);
+  assert.ok(!app.parseKeys('\x1b[<0;99999;1M').some((key) => 'mouse' in key), 'a report with absurd numbers is not a click');
+  assert.ok(!app.parseKeys('\x1b[<0;1;').some((key) => 'mouse' in key), 'a cut-off report is not a click');
+});
+
+// --------------------------------------------------------------- cover
+
+await step('the cover gets room beside the song when asked for and there is space', () => {
+  const withCover = model({ art: true, session: session('connected', { player: player({ track: { ...player().track, thumbnail: 'https://lh3.googleusercontent.com/x=w256-h256' } }) }) });
+  const screen = app.layout(withCover, { cols: 100, rows: 30, t: english, paint: plain });
+  assert.deepEqual(screen.art, { row: 1, col: 1, rows: 6, cols: 12 });
+  for (let row = screen.art.row; row < screen.art.row + screen.art.rows; row++) {
+    assert.equal(screen.lines[row].slice(0, 13).trim(), '', `line ${row} writes over the cover`);
+  }
+  assert.ok(screen.lines[2].slice(13).includes('▶ 새벽 코딩'), 'the song moves to the right of the cover');
+  assert.deepEqual(clickOn(screen, '||'), { type: 'toggle' }, 'clicks follow the shifted layout');
+  assert.ok(screen.lines.every((line) => app.width(app.stripAnsi(line)) <= 100));
+
+  assert.equal(app.layout(withCover, { cols: 60, rows: 30, t: english, paint: plain }).art, null, 'too narrow');
+  assert.equal(app.layout(withCover, { cols: 100, rows: 12, t: english, paint: plain }).art, null, 'too short');
+  assert.equal(app.layout({ ...withCover, art: false }, { cols: 100, rows: 30, t: english, paint: plain }).art, null, 'not asked for');
+  assert.equal(app.layout(model({ art: true }), { cols: 100, rows: 30, t: english, paint: plain }).art, null, 'the song has no picture');
+  assert.equal(app.layout({ ...withCover, help: true }, { cols: 100, rows: 30, t: english, paint: plain }).art, null, 'the help screen has none');
+});
+
+await step('covers come only from Google artwork servers, and only real images are shown', () => {
+  for (const ok of ['https://lh3.googleusercontent.com/abc=w256-h256', 'https://i.ytimg.com/vi/x/hqdefault.jpg', 'https://yt3.ggpht.com/p']) assert.equal(app.isArtUrl(ok), true, ok);
+  for (const bad of [
+    'http://lh3.googleusercontent.com/a',
+    'https://googleusercontent.com.evil.example/a',
+    'https://evil.example/lh3.googleusercontent.com/a',
+    'https://notytimg.com/a',
+    'https://user@i.ytimg.com/a',
+    'https://i.ytimg.com:8443/a',
+    'file:///etc/passwd',
+    'https://127.0.0.1/a',
+    '',
+  ]) {
+    assert.equal(app.isArtUrl(bad), false, bad);
+  }
+  const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1]);
+  const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(8)]);
+  const webp = Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WEBPVP8 ')]);
+  for (const image of [jpeg, png, webp]) assert.equal(app.looksLikeImage(image), true);
+  for (const other of [Buffer.from('<html><script>alert(1)</script></html>'), Buffer.from('\x1b]0;title\x07 not an image at all'), Buffer.alloc(4), Buffer.alloc(0)]) {
+    assert.equal(app.looksLikeImage(other), false);
+  }
+  const sequence = app.itermImage(jpeg, 12, 6);
+  assert.ok(sequence.startsWith('\x1b]1337;File=inline=1;width=12;height=6;preserveAspectRatio=1:') && sequence.endsWith('\x07'));
+  assert.match(sequence.slice(sequence.indexOf(':') + 1, -1), /^[A-Za-z0-9+/=]+$/, 'the picture travels as base64 only');
+});
+
+await step('which terminals show covers', () => {
+  assert.equal(app.artMode(undefined, { TERM_PROGRAM: 'iTerm.app' }), 'iterm');
+  assert.equal(app.artMode(undefined, { TERM_PROGRAM: 'WezTerm' }), 'iterm');
+  assert.equal(app.artMode(undefined, { TERM_PROGRAM: 'Apple_Terminal' }), 'none');
+  assert.equal(app.artMode(undefined, { TERM_PROGRAM: 'vscode' }), 'none');
+  assert.equal(app.artMode(undefined, { TERM_PROGRAM: 'iTerm.app', TMUX: '/tmp/tmux-1/default,1,0' }), 'none', 'not inside tmux');
+  assert.equal(app.artMode('off', { TERM_PROGRAM: 'iTerm.app' }), 'none');
+  assert.equal(app.artMode('on', { TERM_PROGRAM: 'vscode' }), 'iterm', 'it can be turned on by hand');
 });
 
 await step('a playlist shows an arrow; opened, its songs are listed one step in', () => {

@@ -1,5 +1,5 @@
 {
-  "description": "사이드바에서 YouTube Music을 조작하는 리모컨. Chrome에서 재생 중인 YouTube Music과 연결됩니다 (비공식).",
+  "description": "작업하는 곳 바로 옆에 두는 YouTube Music. Chrome에서 재생 중인 YouTube Music을 사이드바에서 조작합니다 (비공식).",
   "command.playPause": "재생/일시정지",
   "command.next": "다음 곡",
   "command.previous": "이전 곡",

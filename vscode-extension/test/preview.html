@@ -4,6 +4,8 @@
   layout without starting VS Code. Serve the repository root and open
   /vscode-extension/test/preview.html?state=playing  (playing | empty | waiting | pairing | search | limited | error)
   Add &lang=ko for Korean and &theme=light for a light theme.
+  For pictures (tools/screenshots.mjs): &zoom=2 fills a 600px-wide window, &open=PL1 opens
+  that playlist, and with state=search &q=<words> searches and &filter=<n> picks a filter.
 -->
 <html lang="en">
   <head>
@@ -81,6 +83,7 @@
       const stateName = params.get('state') || 'playing';
       if (params.get('theme') === 'light') document.documentElement.classList.add('light');
       const korean = params.get('lang') === 'ko';
+      if (params.get('zoom')) document.documentElement.style.zoom = params.get('zoom');
       document.documentElement.lang = korean ? 'ko' : 'en';
 
       const art = (color) =>
@@ -181,6 +184,26 @@
             push({ type: 'session', session: sessions[stateName] || sessions.playing });
             push({ type: 'playlists', playlists });
             if (stateName === 'search') push({ type: 'focusSearch' });
+            // For pictures: open playlists, run a search and pick a filter without anyone clicking.
+            const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+            (async () => {
+              await pause(100);
+              for (const id of (params.get('open') || '').split(',').filter(Boolean)) {
+                const rows = [...document.querySelectorAll('.row')];
+                const target = rows.find((row) => (row.dataset.vscodeContext || '').includes(`"playlistId":"${id}"`) && row.hasAttribute('aria-expanded'));
+                if (target) target.click();
+                await pause(300);
+              }
+              if (stateName === 'search' && params.get('q')) {
+                const input = document.querySelector('.search-input');
+                input.value = params.get('q');
+                input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+                await pause(300);
+                const chip = document.querySelectorAll('.chip')[Number(params.get('filter'))];
+                if (params.get('filter') !== null && chip) chip.click();
+                input.blur();
+              }
+            })();
           }
           if (message.type === 'search') {
             const filters = (korean ? ['노래', '동영상', '앨범', '아티스트', '커뮤니티 재생목록'] : ['Songs', 'Videos', 'Albums', 'Artists', 'Community playlists']).map((label, index) => ({ label, params: 'filter' + index, selected: false }));

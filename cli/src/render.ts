@@ -83,6 +83,51 @@ export interface Model {
   notice: string | null;
   help: boolean;
   port: number;
+  /** Leave room beside the song for its cover picture (drawn by the terminal, not as text). */
+  art?: boolean;
+}
+
+/** What a click at some place on the screen means. */
+export type Action =
+  | { type: 'toggle' | 'previous' | 'next' | 'like' | 'shuffle' | 'repeat' | 'mute' | 'volumeUp' | 'volumeDown' }
+  | { type: 'seek'; ratio: number }
+  | { type: 'focus'; list: Focus }
+  | { type: 'row'; list: Focus; index: number }
+  | { type: 'playAll'; list: Focus; index: number }
+  | { type: 'filter'; index: number };
+
+/** A clickable stretch of one line: columns `from` (included) to `to` (excluded), counted from 0. */
+export interface Hit {
+  row: number;
+  from: number;
+  to: number;
+  action: Action;
+}
+
+/** Where the cover picture goes, in rows and columns counted from 0. */
+export interface ArtBox {
+  row: number;
+  col: number;
+  rows: number;
+  cols: number;
+}
+
+export interface Layout {
+  lines: string[];
+  hits: Hit[];
+  art: ArtBox | null;
+}
+
+const ART_COLS = 12;
+const ART_ROWS = 6;
+
+/** The action under a click, if any. The last matching region wins (a button on a row beats the row). */
+export function actionAt(hits: Hit[], row: number, col: number): Action | null {
+  let found: Action | null = null;
+  for (const hit of hits) {
+    if (hit.row === row && col >= hit.from && col < hit.to) found = hit.action;
+  }
+  return found;
 }
 
 export interface RenderOptions {
@@ -183,32 +228,33 @@ function entryRow(entry: Entry, selected: boolean, focused: boolean, options: Re
   const lead = (inside ? '    ' : '') + (entry.kind === 'list' ? (entry.open ? '▾ ' : '▸ ') : '  ');
   const room = Math.max(8, cols - 6); // what `row` leaves for the cells
   if (entry.kind === 'note') return row(selected, focused, [[lead + entry.title, room]], options, true);
-  if (cols < 60) {
-    return entry.trailing
-      ? row(selected, focused, [[lead + entry.title, room - 8], [entry.trailing, 6, 'right']], options)
-      : row(selected, focused, [[lead + entry.title, room]], options);
-  }
+  // A playlist or an album can be played as a whole: the mark at the right edge does that when clicked.
+  const trailing = entry.kind === 'list' || entry.kind === 'album' ? '▶' : entry.trailing;
+  if (cols < 60) return row(selected, focused, [[lead + entry.title, room - 8], [trailing, 6, 'right']], options);
   const detail = Math.min(30, Math.floor(room * 0.4));
-  return row(selected, focused, [[lead + entry.title, room - detail - 2 - 8], [entry.detail, detail], [entry.trailing, 6, 'right']], options);
+  return row(selected, focused, [[lead + entry.title, room - detail - 2 - 8], [entry.detail, detail], [trailing, 6, 'right']], options);
 }
 
-function entryList(entries: Entry[], cursor: number, height: number, focused: boolean, options: RenderOptions): string[] {
+/** The visible part of a list of entries, with the index of each visible entry. */
+function entryList(entries: Entry[], cursor: number, height: number, focused: boolean, options: RenderOptions): Array<{ line: string; index: number; entry: Entry }> {
   const start = scrollStart(cursor, height, entries.length);
-  return entries.slice(start, start + height).map((entry, offset) => entryRow(entry, start + offset === cursor, focused, options));
+  return entries.slice(start, start + height).map((entry, offset) => ({ line: entryRow(entry, start + offset === cursor, focused, options), index: start + offset, entry }));
 }
 
-/** The search filters on one line; the applied one (or "All") is highlighted. */
-function filterLine(model: Model, { cols, t, paint }: RenderOptions): string {
-  const chips = [{ label: t('All'), on: model.filterParams === null }, ...model.filters.map((filter) => ({ label: filter.label, on: filter.params === model.filterParams }))];
+/** The search filters on one line; the applied one (or "All") is highlighted. Each is clickable. */
+function filterLine(model: Model, { cols, t, paint }: RenderOptions): { line: string; chips: Array<{ from: number; to: number; index: number }> } {
+  const all = [{ label: t('All'), on: model.filterParams === null }, ...model.filters.map((filter) => ({ label: filter.label, on: filter.params === model.filterParams }))];
   let line = '   ';
   let used = 3;
-  for (const chip of chips) {
+  const chips: Array<{ from: number; to: number; index: number }> = [];
+  for (const [position, chip] of all.entries()) {
     const text = ` ${chip.label} `;
     if (used + width(text) + 1 > cols - 1) break;
     line += (chip.on ? paint.inverse(text) : paint.dim(text)) + ' ';
+    chips.push({ from: used, to: used + width(text), index: position - 1 }); // -1 is "All"
     used += width(text) + 1;
   }
-  return line;
+  return { line, chips };
 }
 
 function listTitle(label: string, focused: boolean, { paint }: RenderOptions): string {
@@ -236,16 +282,24 @@ function help({ t, cols, paint }: RenderOptions): string[] {
     ['g', t('reload playlists')],
     ['esc', t('close search or this help')],
     ['q', t('quit')],
+    [t('mouse'), t('click a song, a playlist, a control or the progress bar; the wheel scrolls a list')],
   ];
   return ['', ' ' + paint.bold(t('Keys')), '', ...keys.map(([key, text]) => truncate(`   ${fit(key, 10)} ${text}`, cols))];
 }
 
-/** Returns exactly `rows` lines, each at most `cols` columns wide. */
-export function render(model: Model, options: RenderOptions): string[] {
+/**
+ * Lays the screen out: exactly `rows` lines, each at most `cols` columns wide,
+ * what a click on each place means, and where the cover picture goes.
+ */
+export function layout(model: Model, options: RenderOptions): Layout {
   const { cols, rows, t, paint } = options;
   const lines: string[] = [];
+  const hits: Hit[] = [];
+  let art: ArtBox | null = null;
   const { session } = model;
   const player = session.player;
+  /** Marks columns [from, to) of the line about to be pushed as clickable. */
+  const hit = (from: number, to: number, action: Action) => hits.push({ row: lines.length, from, to, action });
 
   const status =
     session.link === 'connected' ? paint.green('● ' + t('Connected')) : session.link === 'error' ? paint.red('● ' + t('Error')) : paint.yellow('● ' + t('Waiting'));
@@ -258,27 +312,56 @@ export function render(model: Model, options: RenderOptions): string[] {
   } else if (blocked) {
     lines.push(...blocked);
   } else if (player) {
-    const inner = Math.max(10, cols - 6);
     const track = player.track;
-    lines.push('');
+    // The cover sits to the left of the song, when asked for and when there is room.
+    const withArt = !!model.art && !!track && !!track.thumbnail && cols >= 72 && rows >= 18;
+    const ox = withArt ? ART_COLS + 2 : 0;
+    const pad = ' '.repeat(ox);
+    const inner = Math.max(10, cols - 6 - ox);
+    if (withArt) art = { row: 1, col: 1, rows: ART_ROWS, cols: ART_COLS };
+    lines.push(pad);
     if (track) {
       const icon = player.playing ? paint.green('▶') : paint.dim('‖');
-      const heart = track.likeStatus === 'LIKE' ? paint.red('♥') : ' ';
-      lines.push(` ${icon} ${paint.bold(fit(track.title || t('Untitled'), inner - 2))} ${heart}`);
+      const liked = track.likeStatus === 'LIKE';
+      hit(ox, ox + 3, { type: 'toggle' });
+      hit(ox + inner + 1, ox + inner + 4, { type: 'like' });
+      lines.push(`${pad} ${icon} ${paint.bold(fit(track.title || t('Untitled'), inner - 2))} ${liked ? paint.red('♥') : paint.dim('♡')}`);
       const album = player.adPlaying ? t('Ad playing') : track.album;
-      lines.push('   ' + paint.dim(truncate([track.artist, album].filter(Boolean).join(' · '), inner)));
+      lines.push(pad + '   ' + paint.dim(truncate([track.artist, album].filter(Boolean).join(' · '), inner)));
       const ratio = track.durationSec > 0 ? Math.max(0, Math.min(1, model.positionSec / track.durationSec)) : 0;
       const filled = Math.round(ratio * inner);
-      lines.push('   ' + paint.blue('━'.repeat(filled)) + paint.dim('─'.repeat(inner - filled)));
+      // A click on the bar jumps there: each column stands for its middle.
+      for (let column = 0; column < inner && track.durationSec > 0; column++) hit(ox + 3 + column, ox + 4 + column, { type: 'seek', ratio: (column + 0.5) / inner });
+      lines.push(pad + '   ' + paint.blue('━'.repeat(filled)) + paint.dim('─'.repeat(inner - filled)));
       const now = formatTime(Math.min(model.positionSec, track.durationSec || model.positionSec));
       const total = formatTime(track.durationSec);
-      lines.push('   ' + now + ' '.repeat(Math.max(1, inner - now.length - total.length)) + total);
+      lines.push(pad + '   ' + now + ' '.repeat(Math.max(1, inner - now.length - total.length)) + total);
     } else {
       lines.push('   ' + paint.dim(truncate(t('Nothing is playing. Pick a playlist below to start.'), inner)), '', '', '');
     }
+
+    // One line of controls, each clickable.
     const repeat = { NONE: t('Repeat off'), ALL: t('Repeat all'), ONE: t('Repeat one') }[player.repeat];
-    const volume = player.muted ? t('muted') : t('volume {0}', player.volume);
-    lines.push('   ' + paint.dim(truncate(`${repeat} · ${volume}`, inner)));
+    const controls: Array<[string, Action]> = [
+      ['<<', { type: 'previous' }],
+      [player.playing ? '||' : '> ', { type: 'toggle' }],
+      ['>>', { type: 'next' }],
+      [t('shuffle'), { type: 'shuffle' }],
+      [repeat, { type: 'repeat' }],
+      ['-', { type: 'volumeDown' }],
+      [player.muted ? t('muted') : t('volume {0}', player.volume), { type: 'mute' }],
+      ['+', { type: 'volumeUp' }],
+    ];
+    let controlLine = pad + '   ';
+    let at = ox + 3;
+    for (const [label, action] of controls) {
+      const size = width(label);
+      if (at + size > ox + 3 + inner) break;
+      hit(at - 1, at + size + 1, action);
+      controlLine += paint.dim(label) + '   ';
+      at += size + 3;
+    }
+    lines.push(controlLine);
     lines.push('');
 
     const showingResults = model.results !== null || model.searching;
@@ -287,21 +370,34 @@ export function render(model: Model, options: RenderOptions): string[] {
     // Narrow terminals show the title and length only.
     const wide = cols >= 60;
     const titleWidth = Math.max(8, wide ? cols - 38 : cols - 14);
+    const pushEntries = (list: Focus, entries: Entry[], height: number, focused: boolean) => {
+      for (const { line, index, entry } of entryList(entries, model.cursor[list], height, focused, options)) {
+        if (entry.kind !== 'note') hit(0, cols, { type: 'row', list, index });
+        if (entry.kind === 'list' || entry.kind === 'album') hit(cols - 9, cols, { type: 'playAll', list, index });
+        lines.push(line);
+      }
+    };
 
     if (showingResults) {
       const results = model.results ?? [];
       lines.push(listTitle(t('Search results'), true, options));
-      if (hasFilters) lines.push(filterLine(model, options));
+      if (hasFilters) {
+        const filters = filterLine(model, options);
+        for (const chip of filters.chips) hit(chip.from, chip.to, { type: 'filter', index: chip.index });
+        lines.push(filters.line);
+      }
       if (model.searching) lines.push('   ' + paint.dim(t('Searching…')));
       else if (results.length === 0) lines.push('   ' + paint.dim(truncate(t('No results. Try a different search.'), cols - 4)));
-      else lines.push(...entryList(results, model.cursor.results, heights.results, true, options));
+      else pushEntries('results', results, heights.results, true);
     } else {
       const queue = upcoming(player);
+      hit(0, cols, { type: 'focus', list: 'queue' });
       lines.push(listTitle(queue.length ? `${t('Up next')} (${queue.length})` : t('Up next'), model.focus === 'queue', options));
       if (queue.length === 0) lines.push('   ' + paint.dim(t('The queue is empty.')));
       const start = scrollStart(model.cursor.queue, heights.queue, queue.length);
       for (const [offset, item] of queue.slice(start, start + heights.queue).entries()) {
         const index = start + offset;
+        hit(0, cols, { type: 'row', list: 'queue', index });
         lines.push(
           row(
             index === model.cursor.queue,
@@ -313,9 +409,10 @@ export function render(model: Model, options: RenderOptions): string[] {
         );
       }
       lines.push('');
+      hit(0, cols, { type: 'focus', list: 'playlists' });
       lines.push(listTitle(t('Playlists'), model.focus === 'playlists', options));
       if (model.playlists.length === 0) lines.push('   ' + paint.dim(model.playlistsLoading ? t('Loading…') : t('No playlists yet.')));
-      lines.push(...entryList(model.playlists, model.cursor.playlists, heights.playlists, model.focus === 'playlists', options));
+      pushEntries('playlists', model.playlists, heights.playlists, model.focus === 'playlists');
     }
   }
 
@@ -345,6 +442,18 @@ export function render(model: Model, options: RenderOptions): string[] {
   const bodyRows = Math.max(0, rows - footer.length);
   const body = lines.slice(0, bodyRows);
   while (body.length < bodyRows) body.push('');
-  // Whatever the layout above did, no line may be wider than the screen.
-  return [...body, ...footer].slice(0, rows).map((line) => clip(line, cols));
+  // The cover needs all of its rows; without them it is left out.
+  if (art && art.row + art.rows > bodyRows) art = null;
+  return {
+    // Whatever the layout above did, no line may be wider than the screen.
+    lines: [...body, ...footer].slice(0, rows).map((line) => clip(line, cols)),
+    // Only what is actually on screen can be clicked, and never while something else has the keyboard.
+    hits: model.typing !== null || model.help ? [] : hits.filter((entry) => entry.row < bodyRows && entry.from < cols),
+    art,
+  };
+}
+
+/** The lines of `layout`: exactly `rows` of them, each at most `cols` columns wide. */
+export function render(model: Model, options: RenderOptions): string[] {
+  return layout(model, options).lines;
 }

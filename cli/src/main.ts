@@ -7,6 +7,7 @@ import { LanguageChoice, translate, Translate } from '../../core/i18n';
 import { Session } from '../../core/protocol';
 import { watchToken } from '../../core/token';
 import { version } from '../package.json';
+import { artMode } from './art';
 import { askApproval, CliError, createLink, linkProblem } from './client';
 import { CommandContext, isCommand, runCommand, statusLine } from './commands';
 import { loadConfig, resolveLanguage, resolvePort, saveConfig, terminalLanguage } from './config';
@@ -21,6 +22,8 @@ interface Flags {
   filter?: string;
   json: boolean;
   check: boolean;
+  mouse: boolean;
+  art?: string;
   withVscode: boolean;
   keepPlaying: boolean;
   color: boolean;
@@ -30,7 +33,7 @@ interface Flags {
 
 /** Splits the arguments into flags (anywhere on the line) and the rest. */
 function parseArgs(argv: string[]): { flags: Flags; rest: string[]; unknown: string | null } {
-  const flags: Flags = { json: false, check: false, withVscode: false, keepPlaying: false, color: true, help: false, version: false };
+  const flags: Flags = { json: false, check: false, mouse: true, withVscode: false, keepPlaying: false, color: true, help: false, version: false };
   const rest: string[] = [];
   let unknown: string | null = null;
   for (let i = 0; i < argv.length; i++) {
@@ -49,6 +52,9 @@ function parseArgs(argv: string[]): { flags: Flags; rest: string[]; unknown: str
     else if (arg.startsWith('--filter=')) flags.filter = arg.slice(9);
     else if (arg === '--json') flags.json = true;
     else if (arg === '--check') flags.check = true;
+    else if (arg === '--no-mouse') flags.mouse = false;
+    else if (arg === '--art') flags.art = value() ?? '';
+    else if (arg.startsWith('--art=')) flags.art = arg.slice(6);
     else if (arg === '--with-vscode') flags.withVscode = true;
     else if (arg === '--keep-playing') flags.keepPlaying = true;
     else if (arg === '--no-color') flags.color = false;
@@ -91,6 +97,8 @@ function helpText(t: Translate): string {
     ['--port <number>', t('Port to use (default 47821)')],
     ['--lang <en | ko>', t('Language for this run')],
     ['--no-color', t('No colours')],
+    ['--no-mouse', t('Full-screen player: do not take mouse clicks')],
+    ['--art <on | off>', t('Full-screen player: show the cover picture (on by default in iTerm2)')],
   ];
   const column = (rows: Array<[string, string]>) => rows.map(([left, right]) => `  ${left.padEnd(40)} ${right}`).join('\n');
   return [
@@ -228,7 +236,8 @@ async function main(): Promise<number> {
       out(helpText(t));
       return 0;
     }
-    return runTui({ port, t, paint });
+    const mouse = flags.mouse && process.env.BSIDE_MOUSE !== '0';
+    return runTui({ port, t, paint, mouse, art: artMode(flags.art ?? process.env.BSIDE_ART, process.env) });
   }
 
   if (!isCommand(command)) {

@@ -7,18 +7,23 @@ import { Link } from '../../core/link';
 import { toPlaylists } from '../../core/parse';
 import { Playlist, Progress, SearchResult, Session } from '../../core/protocol';
 import { watchToken } from '../../core/token';
+import { ArtMode, fetchArt, itermImage } from './art';
 import { createLink } from './client';
-import { entriesFor, Entry, Focus, listHeights, Model, render, Songs, upcoming } from './render';
+import { Action, actionAt, entriesFor, Entry, Focus, Hit, layout, listHeights, Model, Songs, upcoming } from './render';
 import { Paint } from './text';
 
 export interface TuiOptions {
   port: number;
+  /** Take mouse clicks and the wheel. (Selecting text then needs the terminal's modifier key.) */
+  mouse: boolean;
+  /** How this terminal can show the cover picture. */
+  art: ArtMode;
   t: Translate;
   paint: Paint;
 }
 
 /** A key press, named. Printable characters come through as `{ char }`. */
-export type Key = { name: string } | { char: string };
+export type Key = { name: string } | { char: string } | { mouse: 'press' | 'wheelUp' | 'wheelDown'; row: number; col: number };
 
 /** Splits what the terminal sent into key presses. */
 export function parseKeys(data: string): Key[] {
@@ -46,9 +51,20 @@ export function parseKeys(data: string): Key[] {
       rest = rest.slice(sequence.length);
       continue;
     }
+    // A mouse report (SGR form): ESC [ < button ; column ; row, then M for press or m for release.
+    const mouse = /^\x1b\[<(\d{1,4});(\d{1,4});(\d{1,4})([Mm])/.exec(rest);
+    if (mouse) {
+      rest = rest.slice(mouse[0].length);
+      const button = Number(mouse[1]) & ~(4 | 8 | 16); // without the Shift/Alt/Ctrl bits
+      const at = { row: Number(mouse[3]) - 1, col: Number(mouse[2]) - 1 };
+      if (mouse[4] === 'M' && button === 0) keys.push({ mouse: 'press', ...at });
+      else if (button === 64) keys.push({ mouse: 'wheelUp', ...at });
+      else if (button === 65) keys.push({ mouse: 'wheelDown', ...at });
+      continue; // releases, other buttons and drags are ignored
+    }
     if (rest[0] === '\x1b') {
       // An escape sequence we do not know is dropped whole; a lone Esc is a key.
-      const unknown = /^\x1b(\[[0-9;?]*[ -/]*[@-~]|O.|.)?/.exec(rest);
+      const unknown = /^\x1b(\[[0-9;?<=>]*[ -/]*[@-~]|O.|.)?/.exec(rest);
       const length = unknown ? unknown[0].length : 1;
       if (length === 1) keys.push({ name: 'escape' });
       rest = rest.slice(length);
@@ -67,7 +83,7 @@ export function parseKeys(data: string): Key[] {
   return keys;
 }
 
-export async function runTui({ port, t, paint }: TuiOptions): Promise<number> {
+export async function runTui({ port, t, paint, mouse, art }: TuiOptions): Promise<number> {
   const stdin = process.stdin;
   const stdout = process.stdout;
   let link: Link = createLink(port);
@@ -87,6 +103,7 @@ export async function runTui({ port, t, paint }: TuiOptions): Promise<number> {
     notice: null,
     help: false,
     port,
+    art: art !== 'none',
   };
 
   // Position is extrapolated between updates so the bar moves smoothly.
@@ -104,6 +121,26 @@ export async function runTui({ port, t, paint }: TuiOptions): Promise<number> {
   const songs = new Map<string, Songs>();
   let finished: ((code: number) => void) | null = null;
 
+  // What the last drawing made clickable, and the cover picture that is on screen.
+  let hits: Hit[] = [];
+  let shownArt = ''; // which picture is drawn where; '' when none is
+  let coverUrl = '';
+  let cover: Buffer | null = null;
+
+  /** Fetches the current song's cover when the song changes; draws again once it is here. */
+  function loadCover(): void {
+    const url = (model.art && model.session.player?.track?.thumbnail) || '';
+    if (url === coverUrl) return;
+    coverUrl = url;
+    cover = null;
+    if (!url) return;
+    void fetchArt(url).then((data) => {
+      if (coverUrl !== url) return; // the song changed meanwhile
+      cover = data;
+      draw();
+    });
+  }
+
   function draw(): void {
     const player = model.session.player;
     const elapsed = clock.playing ? (Date.now() - clock.at) / 1000 : 0;
@@ -111,8 +148,28 @@ export async function runTui({ port, t, paint }: TuiOptions): Promise<number> {
     if (player?.track?.durationSec) model.positionSec = Math.min(model.positionSec, player.track.durationSec);
     const cols = stdout.columns || 80;
     const rows = stdout.rows || 24;
-    const lines = render(model, { cols, rows, t, paint });
-    stdout.write('\x1b[H' + lines.map((line) => line + '\x1b[K').join('\r\n') + '\x1b[J');
+    loadCover();
+    const screen = layout(model, { cols, rows, t, paint });
+    hits = screen.hits;
+
+    // Each line is written at its own position. Where the cover sits, writing
+    // starts to its right, because overwriting a picture's cells erases it.
+    const box = screen.art;
+    const wantArt = box && cover ? `${coverUrl}@${box.row},${box.col},${cols}x${rows}` : '';
+    let output = '';
+    if (wantArt !== shownArt) output += '\x1b[2J'; // the picture changes or goes away: start from a clean screen
+    screen.lines.forEach((line, row) => {
+      if (box && row >= box.row && row < box.row + box.rows) {
+        const skip = box.col + box.cols;
+        output += `\x1b[${row + 1};${skip + 1}H${line.slice(skip)}\x1b[K`;
+        if (wantArt !== shownArt || !wantArt) output += `\x1b[${row + 1};1H${' '.repeat(skip)}`;
+      } else {
+        output += `\x1b[${row + 1};1H${line}\x1b[K`;
+      }
+    });
+    if (box && cover && wantArt !== shownArt) output += `\x1b[${box.row + 1};${box.col + 1}H${itermImage(cover, box.cols, box.rows)}`;
+    shownArt = wantArt;
+    stdout.write(output);
   }
 
   function notify(text: string): void {
@@ -298,7 +355,7 @@ export async function runTui({ port, t, paint }: TuiOptions): Promise<number> {
     else if (entry.kind === 'track' && entry.videoId) run('playVideo', { videoId: entry.videoId, playlistId: entry.playlistId });
   }
 
-  function onTypingKey(key: Key): void {
+  function onTypingKey(key: { name: string } | { char: string }): void {
     const text = model.typing ?? '';
     if ('char' in key) {
       if (text.length < 200) model.typing = text + key.char;
@@ -314,7 +371,88 @@ export async function runTui({ port, t, paint }: TuiOptions): Promise<number> {
     }
   }
 
+  /** Does what a click on the screen asked for. */
+  function perform(action: Action): void {
+    const player = model.session.player;
+    if (!player) return;
+    switch (action.type) {
+      case 'toggle':
+        run('playPause');
+        break;
+      case 'previous':
+      case 'next':
+        run(action.type);
+        break;
+      case 'like':
+        run('toggleLike');
+        break;
+      case 'shuffle':
+        run('shuffle');
+        break;
+      case 'repeat':
+        run('cycleRepeat');
+        break;
+      case 'mute':
+        run('toggleMute');
+        break;
+      case 'volumeUp':
+        run('volumeBy', { delta: 5 });
+        break;
+      case 'volumeDown':
+        run('volumeBy', { delta: -5 });
+        break;
+      case 'seek': {
+        const duration = player.track?.durationSec ?? 0;
+        if (duration <= 0) break;
+        const target = Math.max(0, Math.min(duration, action.ratio * duration));
+        clock.position = target;
+        clock.at = Date.now();
+        run('seek', { positionSec: Math.round(target * 10) / 10 });
+        break;
+      }
+      case 'focus':
+        model.focus = action.list;
+        break;
+      case 'filter': {
+        const params = action.index < 0 ? null : (model.filters[action.index]?.params ?? null);
+        if (searchedFor) void search(searchedFor, params === model.filterParams ? null : params);
+        break;
+      }
+      case 'row':
+        // Like the sidebar: a click on a line does what Enter does there.
+        model.focus = action.list;
+        model.cursor[action.list] = action.index;
+        activate();
+        break;
+      case 'playAll': {
+        model.focus = action.list;
+        model.cursor[action.list] = action.index;
+        const entry = currentEntry();
+        if (entry?.playlistId) run('playVideo', { playlistId: entry.playlistId });
+        break;
+      }
+    }
+  }
+
+  function onMouse(key: { mouse: 'press' | 'wheelUp' | 'wheelDown'; row: number; col: number }): void {
+    if (model.typing !== null || model.help || !model.session.player) return;
+    if (key.mouse === 'press') {
+      const action = actionAt(hits, key.row, key.col);
+      if (action) perform(action);
+    } else {
+      // The wheel moves through the list under the pointer (or the one in use).
+      const under = hits.find((entry) => entry.row === key.row && (entry.action.type === 'row' || entry.action.type === 'focus'));
+      if (under && 'list' in under.action) model.focus = under.action.list;
+      move(key.mouse === 'wheelUp' ? -3 : 3);
+    }
+    draw();
+  }
+
   function onKey(key: Key): void {
+    if ('mouse' in key) {
+      onMouse(key);
+      return;
+    }
     if ('name' in key && key.name === 'ctrl-c') {
       finished?.(0);
       return;
@@ -466,19 +604,24 @@ export async function runTui({ port, t, paint }: TuiOptions): Promise<number> {
   function restore(): void {
     if (restored) return;
     restored = true;
-    stdout.write('\x1b[?25h\x1b[?1049l'); // show the cursor, leave the alternate screen
+    // Stop mouse reports, show the cursor, leave the alternate screen (which also drops the picture).
+    stdout.write('\x1b[?1000l\x1b[?1006l\x1b[?25h\x1b[?1049l');
     if (stdin.isTTY) stdin.setRawMode(false);
     stdin.pause();
   }
 
   stdout.write('\x1b[?1049h\x1b[?25l'); // alternate screen, hide the cursor
+  if (mouse) stdout.write('\x1b[?1000h\x1b[?1006h'); // report clicks and the wheel, with coordinates as numbers
   stdin.setRawMode(true);
   stdin.setEncoding('utf8');
   stdin.resume();
   stdin.on('data', (data: string) => {
     for (const key of parseKeys(data)) onKey(key);
   });
-  stdout.on('resize', draw);
+  stdout.on('resize', () => {
+    shownArt = ''; // the terminal reflows on a resize; draw the picture again
+    draw();
+  });
   process.on('exit', restore);
 
   const tick = setInterval(draw, 500);
