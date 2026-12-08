@@ -86,6 +86,7 @@ function helpText(t: Translate): string {
     ['bside search --filter <name> <words>', t('Search with one of YouTube Music\'s filters')],
     ['bside play <number>', t('Play a search result')],
     ['bside add <number>', t('Play a search result next (songs only)')],
+    ['bside lyrics', t('Show the lyrics of the song that is playing')],
     ['bside serve', t('Stay connected in the background so commands answer at once')],
     ['bside lang [auto | en | ko]', t('Show or choose the language')],
     ['bside update', t('Update B-Side: this program, the VS Code extension and the Chrome extension')],

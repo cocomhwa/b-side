@@ -1,9 +1,9 @@
-// Rebuilds the answers to `getPlaylists`, `getPlaylistTracks`, `find` and
-// `search` field by field. They come from the web page, so nothing in them is
+// Rebuilds the answers to `getPlaylists`, `getPlaylistTracks`, `getLyrics`,
+// `find` and `search` field by field. They come from the web page, so nothing in them is
 // taken as given.
 
 import { httpsUrl, safeId, safeText } from './link';
-import { Playlist, PlaylistTracks, SearchFilter, SearchResponse, SearchResult } from './protocol';
+import { Lyrics, Playlist, PlaylistTracks, SearchFilter, SearchResponse, SearchResult } from './protocol';
 
 export function toPlaylists(data: unknown, untitled: string): Playlist[] {
   if (!Array.isArray(data)) return [];
@@ -29,6 +29,25 @@ export function toPlaylistTracks(data: unknown): PlaylistTracks {
     tracks.push({ videoId, title: safeText(t.title), artist: safeText(t.artist), duration: safeText(t.duration, 16), thumbnail: httpsUrl(t.thumbnail) });
   }
   return { tracks, hasMore: !!d.hasMore };
+}
+
+/**
+ * Lyrics are the one piece of outside text with line breaks. Each line is
+ * cleaned like any other text, so the breaks are the only control characters
+ * that survive.
+ */
+export function toLyrics(data: unknown, videoId: string): Lyrics {
+  const d = (data && typeof data === 'object' ? data : {}) as Record<string, unknown>;
+  const lines =
+    typeof d.lyrics === 'string'
+      ? d.lyrics
+          .slice(0, 20000)
+          .split(/\r\n|\r|\n/)
+          .slice(0, 600)
+          .map((line) => safeText(line, 400).trimEnd())
+      : [];
+  const lyrics = lines.join('\n').trim();
+  return { videoId, lyrics: lyrics || null, source: lyrics ? safeText(d.source, 120).trim() : '' };
 }
 
 /** A filter value is opaque to us, but it is only ever base64-like text (sometimes %-encoded). */

@@ -5,7 +5,7 @@
 // a song title cannot send escape sequences to the terminal.
 
 import { errorText, Translate } from '../../core/i18n';
-import { findMusic, playlistTracks } from '../../core/library';
+import { findMusic, playlistTracks, songLyrics } from '../../core/library';
 import { Link, safeId } from '../../core/link';
 import { toPlaylists } from '../../core/parse';
 import { PlayerState, Playlist, QueueItem } from '../../core/protocol';
@@ -244,6 +244,31 @@ const handlers: Record<string, Handler> = {
     printList(context, songs.tracks.map((song) => [song.title, song.artist, song.duration]));
     if (songs.hasMore) context.out(context.paint.dim(context.t('Only the first {0} songs are shown. The rest are in YouTube Music.', songs.tracks.length)));
     context.out(context.paint.dim(context.t('Play all of it: bside playlist {0} play   One song: bside playlist {0} <number>', args[0])));
+  },
+
+  /** `bside lyrics` prints the words of the song that is playing. */
+  lyrics: async (context) => {
+    const player = await waitForPlayer(context.link, context);
+    const track = player.track;
+    if (!track) throw new CliError(context.t('Nothing is playing'));
+    let found;
+    try {
+      found = await songLyrics(context.link, track.videoId);
+    } catch (error) {
+      throw new CliError(errorText((error as Error).message, context.t));
+    }
+    if (context.json) {
+      context.out(JSON.stringify({ videoId: track.videoId, title: track.title, artist: track.artist, lyrics: found.lyrics, source: found.source }, null, 2));
+      return;
+    }
+    if (!found.lyrics) {
+      context.out(context.paint.dim(context.t('No lyrics for this song.')));
+      return;
+    }
+    context.out(context.paint.bold(track.artist ? `${track.title} — ${track.artist}` : track.title));
+    context.out('');
+    context.out(found.lyrics);
+    if (found.source) context.out('\n' + context.paint.dim(found.source));
   },
 
   search: async (context, args) => {

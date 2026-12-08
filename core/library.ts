@@ -1,9 +1,9 @@
 // Requests every front end makes the same way: searching (with the fallback
-// for an older Chrome extension) and listing a playlist's songs.
+// for an older Chrome extension), listing a playlist's songs, and lyrics.
 
-import { Link } from './link';
-import { safeFilterParams, toPlaylistTracks, toSearchResponse } from './parse';
-import { PlaylistTracks, SearchResponse } from './protocol';
+import { Link, safeId } from './link';
+import { safeFilterParams, toLyrics, toPlaylistTracks, toSearchResponse } from './parse';
+import { Lyrics, PlaylistTracks, SearchResponse } from './protocol';
 
 /**
  * Searches, optionally with one of the filters a previous search offered.
@@ -22,4 +22,11 @@ export async function findMusic(link: Link, query: string, params?: string | nul
 
 export async function playlistTracks(link: Link, playlistId: string): Promise<PlaylistTracks> {
   return toPlaylistTracks(await link.send('getPlaylistTracks', { playlistId }));
+}
+
+/** The lyrics of a song. A Chrome extension older than 0.6 answers `unknown_command`. */
+export async function songLyrics(link: Link, videoId: string): Promise<Lyrics> {
+  const id = safeId(videoId, 64);
+  if (!id) throw new Error('missing_song');
+  return toLyrics(await link.send('getLyrics', { videoId: id }), id);
 }

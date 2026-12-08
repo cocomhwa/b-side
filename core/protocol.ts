@@ -93,6 +93,14 @@ export interface PlaylistTracks {
   hasMore: boolean;
 }
 
+export interface Lyrics {
+  videoId: string;
+  /** The words, a line per line; null when YouTube Music has none for the song. */
+  lyrics: string | null;
+  /** The credit YouTube Music shows under them, for example "Source: LyricFind". */
+  source: string;
+}
+
 /**
  * starting   - not listening yet
  * waiting    - listening, but the Chrome extension is not connected

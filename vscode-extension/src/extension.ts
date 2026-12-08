@@ -1,17 +1,18 @@
 import * as vscode from 'vscode';
 import { editorLanguage, errorText, languageChoice, LanguageChoice, t, uiLanguage } from './i18n';
 import { Link } from '../../core/link';
-import { findMusic, playlistTracks } from '../../core/library';
+import { findMusic, playlistTracks, songLyrics } from '../../core/library';
 import { toPlaylists } from '../../core/parse';
 import { openMusicApp } from './launcher';
-import { EMPTY_SESSION, Playlist, Session } from '../../core/protocol';
+import { EMPTY_SESSION, Lyrics, Playlist, Session } from '../../core/protocol';
 import { ensureToken, readToken, resetToken, watchToken } from '../../core/token';
 import { StatusBar } from './statusBar';
-import { PlayerView, PlaylistsState } from './view';
+import { PlayerView, PlaylistsState, toLyricsPrefs } from './view';
 
 /** Where versions before 0.3 kept the token (VS Code's own secret storage). */
 const LEGACY_TOKEN_KEY = 'bside.token';
 const PLAYLISTS_KEY = 'bside.playlists';
+const LYRICS_PREFS_KEY = 'bside.lyrics';
 const LIKED_PLAYLIST_ID = 'LM';
 
 /** What VS Code passes to a command run from the sidebar's right-click menu. */
@@ -89,6 +90,9 @@ export function activate(context: vscode.ExtensionContext): void {
     view.postPlaylists(shownPlaylists());
   }
 
+  /** Lyrics already fetched in this window, by song. */
+  const lyricsSeen = new Map<string, Lyrics>();
+
   const view = new PlayerView(context.extensionUri, {
     session: () => link?.session ?? EMPTY_SESSION,
     playlists: shownPlaylists,
@@ -111,6 +115,27 @@ export function activate(context: vscode.ExtensionContext): void {
         throw new Error(errorText((error as Error).message));
       }
     },
+    lyrics: async (videoId) => {
+      const known = lyricsSeen.get(videoId);
+      if (known) return known;
+      if (!link) throw new Error(errorText('not_connected'));
+      try {
+        const found = await songLyrics(link, videoId);
+        // Kept for the copy button, and so that going back to a song does not ask again.
+        lyricsSeen.set(found.videoId, found);
+        if (lyricsSeen.size > 30) lyricsSeen.delete(lyricsSeen.keys().next().value as string);
+        return found;
+      } catch (error) {
+        throw new Error(errorText((error as Error).message));
+      }
+    },
+    copyLyrics: (videoId) => {
+      const text = lyricsSeen.get(videoId)?.lyrics;
+      if (!text) return;
+      void vscode.env.clipboard.writeText(text).then(() => vscode.window.setStatusBarMessage(t('Lyrics copied'), 2500));
+    },
+    lyricsPrefs: () => toLyricsPrefs(context.globalState.get(LYRICS_PREFS_KEY)),
+    saveLyricsPrefs: (prefs) => void context.globalState.update(LYRICS_PREFS_KEY, prefs),
     respondPairing: (allow) => link?.respondPairing(allow),
     refreshPlaylists: () => void refreshPlaylists(),
     openApp: () => void openMusicApp(),

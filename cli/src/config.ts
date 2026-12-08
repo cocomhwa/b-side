@@ -15,6 +15,8 @@ export const DEFAULT_PORT = 47821;
 export interface Config {
   language?: LanguageChoice;
   port?: number;
+  /** Whether the full-screen player shows the lyrics. */
+  lyrics?: boolean;
 }
 
 export interface Cache {
@@ -47,6 +49,7 @@ export function loadConfig(): Config {
   const config: Config = {};
   if (raw.language === 'en' || raw.language === 'ko' || raw.language === 'auto') config.language = raw.language;
   if (isPort(raw.port)) config.port = raw.port;
+  if (typeof raw.lyrics === 'boolean') config.lyrics = raw.lyrics;
   return config;
 }
 

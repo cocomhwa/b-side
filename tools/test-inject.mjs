@@ -79,7 +79,8 @@ const sandbox = {
   },
   fetch: async (url, init) => {
     fetchCalls.push({ url, init });
-    return { ok: true, status: 200, json: async () => fetchResponse };
+    // A test may answer each request differently by making `fetchResponse` a function.
+    return { ok: true, status: 200, json: async () => (typeof fetchResponse === 'function' ? fetchResponse(url, JSON.parse(init.body)) : fetchResponse) };
   },
   ytcfg: {
     get: (key) => ({ INNERTUBE_CONTEXT: { client: { visitorData: 'visitor' } }, INNERTUBE_API_KEY: 'key', SESSION_INDEX: 0 })[key],
@@ -577,6 +578,54 @@ await step('the songs of a playlist are listed; unavailable songs are left out',
     assert.equal(refused.ok, false, `accepted ${JSON.stringify(bad)}`);
   }
   assert.equal(fetchCalls.length, before, 'a malformed playlist id must not reach YouTube Music');
+});
+
+await step('lyrics come from the song\'s own lyrics page; a song without any answers with none', async () => {
+  const tabs = (lyricsTab) => ({
+    contents: { singleColumnMusicWatchNextResultsRenderer: { tabbedRenderer: { watchNextTabbedResultsRenderer: { tabs: [
+      { tabRenderer: { title: 'Up next', content: {} } },
+      { tabRenderer: lyricsTab },
+      { tabRenderer: { title: 'Related', endpoint: { browseEndpoint: { browseId: 'MPTRt_related', browseEndpointContextSupportedConfigs: { browseEndpointContextMusicConfig: { pageType: 'MUSIC_PAGE_TYPE_TRACK_RELATED' } } } } } },
+    ] } } } },
+  });
+  const lyricsTab = (browseId, extra) => ({
+    title: 'Lyrics',
+    endpoint: { browseEndpoint: { browseId, browseEndpointContextSupportedConfigs: { browseEndpointContextMusicConfig: { pageType: 'MUSIC_PAGE_TYPE_TRACK_LYRICS' } } } },
+    ...extra,
+  });
+  const shelf = { contents: { sectionListRenderer: { contents: [{ musicDescriptionShelfRenderer: { description: { runs: [{ text: '첫 줄\r\nSecond line\r\n\r\nThird line\n' }] }, footer: { runs: [{ text: 'Source: LyricFind' }] } } }] } } };
+
+  fetchResponse = (url) => (url.startsWith('/youtubei/v1/next') ? tabs(lyricsTab('MPLYt_abc-1')) : shelf);
+  const before = fetchCalls.length;
+  const found = await command('getLyrics', { videoId: 'song_abc-12' });
+  assert.equal(found.ok, true, found.error);
+  assert.deepEqual(found.data, { videoId: 'song_abc-12', lyrics: '첫 줄\nSecond line\n\nThird line', source: 'Source: LyricFind' });
+  const [first, second] = fetchCalls.slice(before);
+  assert.equal(fetchCalls.length, before + 2);
+  assert.ok(first.url.startsWith('/youtubei/v1/next'));
+  assert.equal(JSON.parse(first.init.body).videoId, 'song_abc-12');
+  assert.ok(second.url.startsWith('/youtubei/v1/browse'));
+  assert.equal(JSON.parse(second.init.body).browseId, 'MPLYt_abc-1');
+
+  // The lyrics page answers with a message instead of text.
+  fetchResponse = (url) => (url.startsWith('/youtubei/v1/next') ? tabs(lyricsTab('MPLYt_abc-1')) : { contents: { messageRenderer: { text: { runs: [{ text: 'Lyrics not available' }] } } } });
+  assert.deepEqual((await command('getLyrics', { videoId: 'song_abc-12' })).data, { videoId: 'song_abc-12', lyrics: null, source: '' });
+
+  // A greyed-out tab, no lyrics tab at all, or an odd id: the second request is never made.
+  for (const answer of [tabs(lyricsTab('MPLYt_abc-1', { unselectable: true })), { contents: {} }, tabs(lyricsTab('../evil?x=1'))]) {
+    fetchResponse = () => answer;
+    const calls = fetchCalls.length;
+    assert.deepEqual((await command('getLyrics', { videoId: 'song_abc-12' })).data, { videoId: 'song_abc-12', lyrics: null, source: '' });
+    assert.equal(fetchCalls.length, calls + 1);
+  }
+
+  const untouched = fetchCalls.length;
+  for (const bad of ['', 'abc', 'a b c d e f', 'song&x=1', 7, null]) {
+    const refused = await command('getLyrics', { videoId: bad });
+    assert.equal(refused.ok, false, `accepted ${JSON.stringify(bad)}`);
+  }
+  assert.equal(fetchCalls.length, untouched, 'a malformed song id must not reach YouTube Music');
+  fetchResponse = {};
 });
 
 await step('unknown commands fail without throwing into the page', async () => {

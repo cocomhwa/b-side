@@ -696,6 +696,31 @@
     return { tracks, hasMore };
   }
 
+  /**
+   * The lyrics of a song, fetched the way YouTube Music's own "Lyrics" tab
+   * does: the song's page names its lyrics, and a second request gets the
+   * text. `lyrics` is null when YouTube Music has none for the song.
+   */
+  async function getLyrics(videoId) {
+    const none = { videoId, lyrics: null, source: '' };
+    const watch = await innertube('next', { videoId, isAudioOnly: true });
+    let browseId = null;
+    for (const tab of deepFind(watch, 'tabRenderer', 12)) {
+      const endpoint = safe(() => tab.endpoint.browseEndpoint);
+      const type = safe(() => endpoint.browseEndpointContextSupportedConfigs.browseEndpointContextMusicConfig.pageType);
+      if (type !== 'MUSIC_PAGE_TYPE_TRACK_LYRICS') continue;
+      // YouTube Music greys the tab out when there is nothing behind it.
+      if (!tab.unselectable) browseId = endpoint.browseId;
+      break;
+    }
+    if (typeof browseId !== 'string' || !/^[A-Za-z0-9_-]{2,128}$/.test(browseId)) return none;
+    const data = await innertube('browse', { browseId });
+    const shelf = deepFind(data, 'musicDescriptionShelfRenderer', 1)[0];
+    const lyrics = shelf ? text(shelf.description).replace(/\r\n?/g, '\n').trim() : '';
+    if (!lyrics) return none;
+    return { videoId, lyrics: lyrics.slice(0, 20000), source: text(shelf.footer).slice(0, 200) };
+  }
+
   // ------------------------------------------------------ command table
 
   async function run(name, args) {
@@ -818,6 +843,9 @@
       case 'getPlaylistTracks':
         if (typeof a.playlistId !== 'string' || !/^[A-Za-z0-9_-]{2,128}$/.test(a.playlistId)) throw new Error('nothing_to_play');
         return getPlaylistTracks(a.playlistId);
+      case 'getLyrics':
+        if (typeof a.videoId !== 'string' || !/^[A-Za-z0-9_-]{6,64}$/.test(a.videoId)) throw new Error('missing_song');
+        return getLyrics(a.videoId);
       default:
         throw new Error('unknown_command');
     }

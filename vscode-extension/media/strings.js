@@ -60,7 +60,13 @@ window.BSIDE_STRINGS = {
     "playPlaylist": "Play this playlist",
     "loadingSongs": "Loading songs…",
     "noSongs": "This playlist has no songs.",
-    "moreSongs": "Only the first {0} songs are shown. The rest are in YouTube Music."
+    "moreSongs": "Only the first {0} songs are shown. The rest are in YouTube Music.",
+    "lyrics": "Lyrics",
+    "copyLyrics": "Copy lyrics",
+    "resizeLyrics": "Drag to resize. Double-click to reset.",
+    "loadingLyrics": "Loading lyrics…",
+    "noLyrics": "No lyrics for this song.",
+    "tryAgain": "Try again"
   },
   "ko": {
     "searchPlaceholder": "노래, 아티스트 검색",
@@ -119,6 +125,12 @@ window.BSIDE_STRINGS = {
     "playPlaylist": "이 재생목록 재생",
     "loadingSongs": "곡을 불러오는 중…",
     "noSongs": "이 재생목록에는 곡이 없습니다.",
-    "moreSongs": "처음 {0}곡만 표시합니다. 나머지는 YouTube Music에서 볼 수 있습니다."
+    "moreSongs": "처음 {0}곡만 표시합니다. 나머지는 YouTube Music에서 볼 수 있습니다.",
+    "lyrics": "가사",
+    "copyLyrics": "가사 복사",
+    "resizeLyrics": "끌어서 높이를 조절합니다. 두 번 클릭하면 처음 높이로 돌아갑니다.",
+    "loadingLyrics": "가사를 불러오는 중…",
+    "noLyrics": "이 곡에는 가사가 없습니다.",
+    "tryAgain": "다시 시도"
   }
 };

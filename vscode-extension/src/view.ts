@@ -3,12 +3,27 @@
 import * as vscode from 'vscode';
 import * as crypto from 'crypto';
 import { uiLanguage } from './i18n';
-import { Playlist, PlaylistTracks, Progress, SearchResponse, Session } from '../../core/protocol';
+import { Lyrics, Playlist, PlaylistTracks, Progress, SearchResponse, Session } from '../../core/protocol';
 
 export interface PlaylistsState {
   items: Playlist[];
   loading: boolean;
   error: string | null;
+}
+
+/** Whether the lyrics are open in the sidebar, and how tall their box is (in pixels). */
+export interface LyricsPrefs {
+  open: boolean;
+  height: number;
+}
+
+export const LYRICS_HEIGHT = { min: 63, max: 2000, initial: 210 };
+
+/** Anything else than a sensible pair falls back to "closed, at the first height". */
+export function toLyricsPrefs(value: unknown): LyricsPrefs {
+  const v = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
+  const height = typeof v.height === 'number' && Number.isFinite(v.height) ? v.height : LYRICS_HEIGHT.initial;
+  return { open: v.open === true, height: Math.round(Math.min(LYRICS_HEIGHT.max, Math.max(LYRICS_HEIGHT.min, height))) };
 }
 
 export interface ViewHost {
@@ -19,6 +34,10 @@ export interface ViewHost {
   command(name: string, args: unknown): void;
   search(query: string, params: string | null): Promise<SearchResponse>;
   playlistTracks(playlistId: string): Promise<PlaylistTracks>;
+  lyrics(videoId: string): Promise<Lyrics>;
+  copyLyrics(videoId: string): void;
+  lyricsPrefs(): LyricsPrefs;
+  saveLyricsPrefs(prefs: LyricsPrefs): void;
   respondPairing(allow: boolean): void;
   refreshPlaylists(): void;
   openApp(): void;
@@ -80,7 +99,7 @@ export class PlayerView implements vscode.WebviewViewProvider {
   }
 
   postConfig(): void {
-    this.post({ type: 'config', config: { queuePreviewCount: this.host.queuePreviewCount(), port: this.host.port() } });
+    this.post({ type: 'config', config: { queuePreviewCount: this.host.queuePreviewCount(), port: this.host.port(), lyrics: this.host.lyricsPrefs() } });
   }
 
   /** Rebuilds the page so it comes up in the newly chosen language. */
@@ -138,6 +157,21 @@ export class PlayerView implements vscode.WebviewViewProvider {
         );
         break;
       }
+      case 'lyrics': {
+        const requestId = m.requestId;
+        if (typeof m.videoId !== 'string') break;
+        this.host.lyrics(m.videoId).then(
+          ({ lyrics, source }) => this.post({ type: 'lyrics', requestId, lyrics, source }),
+          (error: Error) => this.post({ type: 'lyrics', requestId, error: error.message }),
+        );
+        break;
+      }
+      case 'copyLyrics':
+        if (typeof m.videoId === 'string') this.host.copyLyrics(m.videoId);
+        break;
+      case 'lyricsPrefs':
+        this.host.saveLyricsPrefs(toLyricsPrefs(m));
+        break;
       case 'pair':
         this.host.respondPairing(m.allow === true);
         break;

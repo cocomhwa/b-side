@@ -157,7 +157,8 @@ try {
   for (const language of ['en', 'ko']) {
     const suffix = language === 'en' ? '' : '.ko';
     const sidebar = `${base}/vscode-extension/test/preview.html?lang=${language}&zoom=2`;
-    await shoot(chrome, profile, `${sidebar}&state=playing&open=PL1`, join(docs, `sidebar${suffix}.png`), 600, 1560);
+    // The lyrics are closed until someone opens them; the picture shows them open, at a modest height.
+    await shoot(chrome, profile, `${sidebar}&state=playing&open=PL1&lyrics=open&lyricsHeight=132`, join(docs, `sidebar${suffix}.png`), 600, 1860);
     await shoot(chrome, profile, `${sidebar}&state=search&q=lofi&filter=0`, join(docs, `search${suffix}.png`), 600, 1060);
     await shoot(chrome, profile, `${sidebar}&state=pairing`, join(docs, `pairing${suffix}.png`), 600, 500);
     const terminal = terminalScreen(language);

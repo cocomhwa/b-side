@@ -5,9 +5,12 @@
 
 import { Translate } from '../../core/i18n';
 import { PlayerState, Playlist, PlaylistTrack, QueueItem, SearchFilter, SearchResult, Session } from '../../core/protocol';
-import { clip, fit, fitRight, formatTime, Paint, stripAnsi, truncate, width } from './text';
+import { clip, fit, fitRight, formatTime, padTo, Paint, stripAnsi, truncate, width, wrapText } from './text';
 
-export type Focus = 'queue' | 'playlists' | 'results';
+export type Focus = 'queue' | 'playlists' | 'results' | 'lyrics';
+
+/** The lyrics of the current song, as far as they are known. */
+export type LyricsView = { status: 'loading' } | { status: 'none' } | { status: 'error'; error: string } | { status: 'ready'; text: string; source: string };
 
 /**
  * One line of the playlists list or of the search results. An open playlist is
@@ -71,7 +74,10 @@ export interface Model {
   playlists: Entry[];
   playlistsLoading: boolean;
   focus: Focus;
+  /** The selected line of each list; for the lyrics, the first line on screen. */
   cursor: Record<Focus, number>;
+  /** Set while the lyrics are switched on (L). */
+  lyrics?: LyricsView | null;
   /** The search line while it is being typed; null when not searching. */
   typing: string | null;
   results: Entry[] | null;
@@ -116,6 +122,22 @@ export interface Layout {
   lines: string[];
   hits: Hit[];
   art: ArtBox | null;
+  /** The lyrics on screen: the first line shown, how many fit, and how many there are. */
+  lyrics: { start: number; height: number; total: number } | null;
+}
+
+/** From this width on, the lyrics get a column of their own beside the lists. */
+const LYRICS_SIDE_COLS = 100;
+
+/**
+ * Where the lyrics go when they are switched on: beside the lists on a wide
+ * terminal, in their place on a narrow one. A search on a narrow terminal
+ * takes the room back until it is closed.
+ */
+export function lyricsPlacement(model: Pick<Model, 'lyrics' | 'results' | 'searching'>, cols: number): 'side' | 'stacked' | null {
+  if (!model.lyrics) return null;
+  if (cols >= LYRICS_SIDE_COLS) return 'side';
+  return model.results !== null || model.searching ? null : 'stacked';
 }
 
 const ART_COLS = 12;
@@ -277,6 +299,31 @@ function listTitle(label: string, focused: boolean, { paint }: RenderOptions): s
   return ' ' + (focused ? paint.bold(paint.blue(label)) : paint.dim(label));
 }
 
+/** The lyrics as a block `columns` wide and at most `height` lines tall: a title, then the part that is scrolled to. */
+function lyricsBlock(model: Model, columns: number, height: number, options: RenderOptions): { lines: string[]; start: number; height: number; total: number } {
+  const { t, paint } = options;
+  const view = model.lyrics ?? { status: 'none' };
+  const inner = Math.max(4, columns - 4);
+  let content: string[];
+  let dimFrom = 0;
+  if (view.status === 'ready') {
+    content = view.text.split('\n').flatMap((line) => wrapText(line, inner));
+    dimFrom = content.length;
+    if (view.source) content.push('', ...wrapText(view.source, inner));
+  } else {
+    content = wrapText(view.status === 'loading' ? t('Loading lyrics…') : view.status === 'error' ? view.error : t('No lyrics for this song.'), inner);
+  }
+  const room = Math.max(1, height - 1);
+  const start = Math.max(0, Math.min(content.length - room, model.cursor.lyrics || 0));
+  const shown = content.slice(start, start + room);
+  const range = content.length > room ? t('{0}–{1} of {2}', start + 1, start + shown.length, content.length) : '';
+  const title = t('Lyrics');
+  const gap = ' '.repeat(Math.max(1, columns - 2 - width(title) - width(range)));
+  const lines = [listTitle(title, model.focus === 'lyrics', options) + (range ? gap + paint.dim(range) : '')];
+  for (const [offset, line] of shown.entries()) lines.push(start + offset >= dimFrom ? paint.dim('   ' + line) : '   ' + line);
+  return { lines: lines.map((line) => clip(line, columns)), start, height: room, total: content.length };
+}
+
 function help({ t, cols, paint }: RenderOptions): string[] {
   const keys: Array<[string, string]> = [
     ['space', t('play / pause')],
@@ -285,9 +332,10 @@ function help({ t, cols, paint }: RenderOptions): string[] {
     ['+  -', t('volume up / down')],
     ['m', t('mute')],
     ['l', t('like')],
+    ['L', t('show or hide the lyrics')],
     ['s', t('shuffle the queue')],
     ['r', t('repeat mode')],
-    ['tab', t('switch between the queue and playlists')],
+    ['tab', t('switch between the queue, playlists and lyrics')],
     ['↑ ↓  j k', t('move in the list')],
     ['enter', t('open the selected playlist, or play the selected song')],
     ['P', t('play the whole playlist')],
@@ -312,6 +360,7 @@ export function layout(model: Model, options: RenderOptions): Layout {
   const lines: string[] = [];
   const hits: Hit[] = [];
   let art: ArtBox | null = null;
+  let lyrics: Layout['lyrics'] = null;
   const { session } = model;
   const player = session.player;
   /** Marks columns [from, to) of the line about to be pushed as clickable. */
@@ -383,52 +432,77 @@ export function layout(model: Model, options: RenderOptions): Layout {
     const showingResults = model.results !== null || model.searching;
     const hasFilters = showingResults && model.filters.length > 0;
     const heights = listHeights(rows, showingResults, hasFilters, upcoming(player).length, model.playlists.length);
+    // With the lyrics beside them, the lists keep the left part of the screen.
+    const placement = lyricsPlacement(model, cols);
+    const lyricsCols = placement === 'side' ? Math.max(40, Math.min(60, Math.floor(cols * 0.45))) : cols;
+    const listCols = placement === 'side' ? cols - lyricsCols - 3 : cols;
+    const listOptions = placement === 'side' ? { ...options, cols: listCols } : options;
+    const listsTop = lines.length;
+    const listsRoom = Math.max(2, rows - 3 - listsTop); // down to the notice and the keys
     // Narrow terminals show the title and length only.
-    const wide = cols >= 60;
-    const titleWidth = Math.max(8, wide ? cols - 38 : cols - 14);
+    const wide = listCols >= 60;
+    const titleWidth = Math.max(8, wide ? listCols - 38 : listCols - 14);
     const pushEntries = (list: Focus, entries: Entry[], height: number, focused: boolean) => {
-      for (const { line, index, entry } of entryList(entries, model.cursor[list], height, focused, options)) {
-        if (entry.kind !== 'note') hit(0, cols, { type: 'row', list, index });
-        if (entry.kind === 'list' || entry.kind === 'album') hit(cols - 9, cols, { type: 'playAll', list, index });
+      for (const { line, index, entry } of entryList(entries, model.cursor[list], height, focused, listOptions)) {
+        if (entry.kind !== 'note') hit(0, listCols, { type: 'row', list, index });
+        if (entry.kind === 'list' || entry.kind === 'album') hit(listCols - 9, listCols, { type: 'playAll', list, index });
         lines.push(line);
       }
     };
 
-    if (showingResults) {
+    if (placement === 'stacked') {
+      const block = lyricsBlock(model, cols, listsRoom, options);
+      lyrics = { start: block.start, height: block.height, total: block.total };
+      for (const line of block.lines) {
+        hit(0, cols, { type: 'focus', list: 'lyrics' });
+        lines.push(line);
+      }
+    } else if (showingResults) {
       const results = model.results ?? [];
-      lines.push(listTitle(t('Search results'), true, options));
+      lines.push(listTitle(t('Search results'), model.focus !== 'lyrics', listOptions));
       if (hasFilters) {
-        const filters = filterLine(model, options);
+        const filters = filterLine(model, listOptions);
         for (const chip of filters.chips) hit(chip.from, chip.to, { type: 'filter', index: chip.index });
         lines.push(filters.line);
       }
       if (model.searching) lines.push('   ' + paint.dim(t('Searching…')));
-      else if (results.length === 0) lines.push('   ' + paint.dim(truncate(t('No results. Try a different search.'), cols - 4)));
-      else pushEntries('results', results, heights.results, true);
+      else if (results.length === 0) lines.push('   ' + paint.dim(truncate(t('No results. Try a different search.'), listCols - 4)));
+      else pushEntries('results', results, heights.results, model.focus !== 'lyrics');
     } else {
       const queue = upcoming(player);
-      hit(0, cols, { type: 'focus', list: 'queue' });
-      lines.push(listTitle(queue.length ? `${t('Up next')} (${queue.length})` : t('Up next'), model.focus === 'queue', options));
+      hit(0, listCols, { type: 'focus', list: 'queue' });
+      lines.push(listTitle(queue.length ? `${t('Up next')} (${queue.length})` : t('Up next'), model.focus === 'queue', listOptions));
       if (queue.length === 0) lines.push('   ' + paint.dim(t('The queue is empty.')));
       const start = scrollStart(model.cursor.queue, heights.queue, queue.length);
       for (const [offset, item] of queue.slice(start, start + heights.queue).entries()) {
         const index = start + offset;
-        hit(0, cols, { type: 'row', list: 'queue', index });
+        hit(0, listCols, { type: 'row', list: 'queue', index });
         lines.push(
           row(
             index === model.cursor.queue,
             model.focus === 'queue',
             wide ? [[item.title, titleWidth], [item.artist, 22], [item.duration, 6, 'right']] : [[item.title, titleWidth], [item.duration, 6, 'right']],
-            options,
+            listOptions,
             item.automix,
           ),
         );
       }
       lines.push('');
-      hit(0, cols, { type: 'focus', list: 'playlists' });
-      lines.push(listTitle(t('Playlists'), model.focus === 'playlists', options));
+      hit(0, listCols, { type: 'focus', list: 'playlists' });
+      lines.push(listTitle(t('Playlists'), model.focus === 'playlists', listOptions));
       if (model.playlists.length === 0) lines.push('   ' + paint.dim(model.playlistsLoading ? t('Loading…') : t('No playlists yet.')));
       pushEntries('playlists', model.playlists, heights.playlists, model.focus === 'playlists');
+    }
+
+    if (placement === 'side') {
+      // The lists were drawn `listCols` wide; the lyrics go to their right, line by line.
+      const block = lyricsBlock(model, lyricsCols, listsRoom, options);
+      lyrics = { start: block.start, height: block.height, total: block.total };
+      for (let offset = 0; offset < listsRoom; offset++) {
+        const left = padTo(lines[listsTop + offset] ?? '', listCols);
+        lines[listsTop + offset] = left + paint.dim(' │ ') + (block.lines[offset] ?? '');
+        hits.push({ row: listsTop + offset, from: listCols + 3, to: cols, action: { type: 'focus', list: 'lyrics' } });
+      }
     }
   }
 
@@ -447,11 +521,15 @@ export function layout(model: Model, options: RenderOptions): Layout {
         ? session.link === 'pairing'
           ? t('y allow   n deny   q quit')
           : t('q quit   ? keys')
-        : model.results !== null
-          ? t('enter open/play   P play all   a play next   f filter   esc close   q quit')
-          : model.focus === 'playlists'
-            ? t('enter open/play   P play playlist   tab lists   / search   ? keys   q quit')
-            : t('space play/pause   n next   p prev   / search   tab lists   ? keys   q quit');
+        : model.focus === 'lyrics'
+          ? lyricsPlacement(model, cols) === 'side'
+            ? t('↑↓ scroll   tab lists   L hide lyrics   space play/pause   ? keys   q quit')
+            : t('↑↓ scroll   L back to lists   space play/pause   n next   ? keys   q quit')
+          : model.results !== null
+            ? t('enter open/play   P play all   a play next   f filter   esc close   q quit')
+            : model.focus === 'playlists'
+              ? t('enter open/play   P play playlist   tab lists   / search   ? keys   q quit')
+              : t('space play/pause   n next   / search   tab lists   L lyrics   ? keys   q quit');
     footer.push(' ' + paint.dim(truncate(keys, cols - 2)));
   }
 
@@ -466,6 +544,7 @@ export function layout(model: Model, options: RenderOptions): Layout {
     // Only what is actually on screen can be clicked, and never while something else has the keyboard.
     hits: model.typing !== null || model.help ? [] : hits.filter((entry) => entry.row < bodyRows && entry.from < cols),
     art,
+    lyrics: model.help || blocked ? null : lyrics,
   };
 }
 

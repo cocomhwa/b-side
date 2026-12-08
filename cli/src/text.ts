@@ -62,6 +62,50 @@ export function fitRight(text: string, columns: number): string {
   return ' '.repeat(Math.max(0, columns - width(cut))) + cut;
 }
 
+/** Breaks plain text into lines at most `columns` wide: at a space where it can, inside a word where it must. */
+export function wrapText(text: string, columns: number): string[] {
+  const max = Math.max(1, columns);
+  const lines: string[] = [];
+  let line = '';
+  let used = 0;
+  const end = () => {
+    lines.push(line);
+    line = '';
+    used = 0;
+  };
+  for (const word of text.split(' ')) {
+    let rest = word;
+    if (line && used + 1 + width(rest) > max) end();
+    if (line) {
+      line += ' ';
+      used += 1;
+    }
+    // A word wider than a whole line (or text without spaces, as in Japanese) is cut where the line ends.
+    while (used === 0 && width(rest) > max) {
+      let part = '';
+      let size = 0;
+      for (const char of rest) {
+        const w = width(char);
+        if (part && size + w > max) break;
+        part += char;
+        size += w;
+      }
+      lines.push(part);
+      rest = rest.slice(part.length);
+    }
+    line += rest;
+    used += width(rest);
+  }
+  lines.push(line);
+  return lines;
+}
+
+/** Cuts or pads a line that may contain colour codes to exactly `columns` wide. */
+export function padTo(line: string, columns: number): string {
+  const cut = clip(line, columns);
+  return cut + ' '.repeat(Math.max(0, columns - width(stripAnsi(cut))));
+}
+
 /**
  * Cuts a line that may contain colour codes to at most `columns` wide. Colour
  * codes are kept and take no room; colours are reset at the cut.

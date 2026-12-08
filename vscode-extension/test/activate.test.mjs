@@ -420,8 +420,50 @@ await step('the sidebar can search with a filter and open a playlist; answers ar
     if (message.name === 'getPlaylistTracks') {
       data = { tracks: [{ videoId: 'trk_1', title: 'First', artist: 'Band', duration: '3:01' }, { videoId: '<script>', title: 'Dropped' }], hasMore: true };
     }
+    if (message.name === 'getLyrics') {
+      data =
+        message.args.videoId === 'no_words'
+          ? { videoId: 'no_words', lyrics: null, source: '' }
+          : { videoId: 'someone_else', lyrics: 'First line\u001b[2J\r\n둘째 줄\u202e\n\n\nLast line   \n', source: 'Source: LyricFind\u0007' };
+    }
     bridge.ws.send(JSON.stringify({ type: 'result', id: message.id, ok: true, data }));
   });
+
+  // Lyrics: cleaned line by line (only the line breaks survive), kept for the copy button, asked for once per song.
+  toExtension({ type: 'lyrics', videoId: 'song_words1', requestId: 31 });
+  const words = await waitFor(() => webviewPosts.find((m) => m.type === 'lyrics' && m.requestId === 31), 'lyrics');
+  assert.deepEqual(bridge.messages.filter((m) => m.name === 'getLyrics').at(-1).args, { videoId: 'song_words1' });
+  assert.equal(words.lyrics, 'First line [2J\n둘째 줄\n\n\nLast line');
+  assert.equal(words.source, 'Source: LyricFind');
+  toExtension({ type: 'lyrics', videoId: 'song_words1', requestId: 32 });
+  await waitFor(() => webviewPosts.find((m) => m.type === 'lyrics' && m.requestId === 32), 'lyrics again');
+  assert.equal(bridge.messages.filter((m) => m.name === 'getLyrics').length, 1, 'the same song must not be asked for twice');
+  toExtension({ type: 'copyLyrics', videoId: 'song_words1' });
+  await waitFor(() => clipboard.startsWith('First line'), 'lyrics on the clipboard');
+  assert.equal(clipboard, words.lyrics);
+  toExtension({ type: 'copyLyrics', videoId: 'never_seen' });
+  toExtension({ type: 'lyrics', videoId: 'no_words', requestId: 33 });
+  const silent = await waitFor(() => webviewPosts.find((m) => m.type === 'lyrics' && m.requestId === 33), 'a song without lyrics');
+  assert.equal(silent.lyrics, null);
+  assert.equal(silent.source, '');
+  toExtension({ type: 'lyrics', videoId: 'bad id&x=1', requestId: 34 });
+  const refused = await waitFor(() => webviewPosts.find((m) => m.type === 'lyrics' && m.requestId === 34), 'a malformed song id');
+  assert.ok(refused.error);
+  assert.equal(bridge.messages.filter((m) => m.name === 'getLyrics').length, 2, 'a malformed song id must not be passed on');
+  assert.equal(clipboard, words.lyrics, 'copying a song that was never fetched changes nothing');
+
+  // Open/closed and the height are remembered; nonsense is replaced by sensible values.
+  toExtension({ type: 'lyricsPrefs', open: true, height: 364.4 });
+  await waitFor(() => globalState.get('bside.lyrics')?.open === true, 'lyrics preferences saved');
+  assert.deepEqual(globalState.get('bside.lyrics'), { open: true, height: 364 });
+  toExtension({ type: 'ready' });
+  const config = await waitFor(() => webviewPosts.filter((m) => m.type === 'config').at(-1)?.config.lyrics?.open && webviewPosts.filter((m) => m.type === 'config').at(-1), 'config with lyrics');
+  assert.deepEqual(config.config.lyrics, { open: true, height: 364 });
+  toExtension({ type: 'lyricsPrefs', open: 'yes', height: 1e9 });
+  await waitFor(() => globalState.get('bside.lyrics')?.open === false, 'odd preferences cleaned');
+  assert.deepEqual(globalState.get('bside.lyrics'), { open: false, height: 2000 });
+  toExtension({ type: 'lyricsPrefs', open: false, height: 'tall' });
+  await waitFor(() => globalState.get('bside.lyrics')?.height === 210, 'a height that is not a number');
 
   toExtension({ type: 'search', query: 'lofi', params: 'EgWKAQII', requestId: 21 });
   const found = await waitFor(() => webviewPosts.find((m) => m.type === 'searchResults' && m.requestId === 21), 'filtered search');

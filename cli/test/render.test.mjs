@@ -425,6 +425,137 @@ await step('search results show the filters, with the applied one highlighted', 
   assert.ok(narrow.every((l) => app.width(l) <= 30));
 });
 
+// ------------------------------------------------------------------ lyrics
+
+const words = {
+  status: 'ready',
+  text: [
+    '사무실 불은 열 시에 꺼지고',
+    'The office lights went out at ten and nobody noticed that I was still here with one more line to write before the morning',
+    '',
+    ...Array.from({ length: 30 }, (_, index) => `Line ${index + 4}`),
+    '마지막 줄',
+  ].join('\n'),
+  source: 'Source: LyricFind',
+};
+const withLyrics = (overrides = {}) => model({ lyrics: words, focus: 'lyrics', cursor: { queue: 0, playlists: 0, results: 0, lyrics: 0 }, ...overrides });
+
+await step('text is wrapped at spaces, inside a word only when it must, and by display width', () => {
+  assert.deepEqual(app.wrapText('one two three', 7), ['one two', 'three']);
+  assert.deepEqual(app.wrapText('', 10), ['']);
+  assert.deepEqual(app.wrapText('abcdefghij', 4), ['abcd', 'efgh', 'ij']);
+  assert.deepEqual(app.wrapText('가나다라마 바사', 6), ['가나다', '라마', '바사']);
+  assert.deepEqual(app.wrapText('ok 日本語のうた', 6), ['ok', '日本語', 'のうた']);
+  for (const columns of [1, 2, 3, 7, 20]) {
+    for (const text of ['The office lights went out at ten', '사무실 불은 열 시에 꺼지고', 'a  b   c', 'x'.repeat(50)]) {
+      const lines = app.wrapText(text, columns);
+      assert.ok(lines.every((line) => app.width(line) <= Math.max(2, columns)), `${JSON.stringify(text)} at ${columns}`);
+      assert.equal(lines.join('').replace(/ /g, ''), text.replace(/ /g, ''), 'no character may be lost');
+    }
+  }
+  assert.equal(app.width(app.stripAnsi(app.padTo(colored.blue('가나'), 10))), 10);
+  assert.equal(app.width(app.stripAnsi(app.padTo(colored.blue('가나다라마바'), 5))), 5, 'cut before the wide character that does not fit, then filled up');
+});
+
+await step('lyrics: in place of the lists on a narrow terminal, beside them on a wide one', () => {
+  assert.equal(app.lyricsPlacement(model(), 200), null, 'off unless switched on');
+  assert.equal(app.lyricsPlacement(withLyrics(), 99), 'stacked');
+  assert.equal(app.lyricsPlacement(withLyrics(), 100), 'side');
+  assert.equal(app.lyricsPlacement(withLyrics({ results: searchResults }), 99), null, 'a search takes the room back on a narrow terminal');
+  assert.equal(app.lyricsPlacement(withLyrics({ results: searchResults }), 100), 'side');
+
+  const narrow = app.layout(withLyrics(), { cols: 80, rows: 24, t: english, paint: plain });
+  const text = narrow.lines.join('\n');
+  assert.ok(text.includes('Lyrics') && text.includes('사무실 불은 열 시에 꺼지고'));
+  assert.ok(!text.includes('Up next') && !text.includes('Playlists'), 'the lists give their room to the lyrics');
+  assert.ok(text.includes('L back to lists'));
+  // The long line continues on the next one instead of being cut.
+  const first = narrow.lines.findIndex((line) => line.includes('The office lights'));
+  assert.ok(narrow.lines[first + 1].includes('morning'), 'a long line must wrap');
+  assert.deepEqual(narrow.lyrics, { start: 0, height: 12, total: 37 });
+  assert.match(text, /1–12 of 37/);
+  assert.deepEqual(app.actionAt(narrow.hits, 10, 30), { type: 'focus', list: 'lyrics' });
+
+  const wide = app.layout(withLyrics({ focus: 'queue' }), { cols: 120, rows: 24, t: english, paint: plain });
+  const title = wide.lines.findIndex((line) => line.includes('Up next'));
+  assert.ok(title > 0 && wide.lines[title].includes('│') && wide.lines[title].includes('Lyrics'), 'the lists and the lyrics start on the same line');
+  assert.ok(wide.lines.some((line) => line.includes('Playlists')));
+  // Columns on screen, not characters: Korean takes two.
+  const barOf = (line) => app.width(line.slice(0, line.indexOf('│')));
+  const bar = barOf(wide.lines[title]);
+  for (const line of wide.lines.slice(title, 21)) assert.equal(barOf(line), bar, 'the dividing line must be straight: ' + JSON.stringify(line));
+  // Left of the divider is the queue; right of it, the lyrics.
+  assert.deepEqual(app.actionAt(wide.hits, title + 1, 5), { type: 'row', list: 'queue', index: 0 });
+  assert.deepEqual(app.actionAt(wide.hits, title + 1, bar + 5), { type: 'focus', list: 'lyrics' });
+  assert.equal(app.actionAt(wide.hits, title + 1, bar), null);
+  assert.ok(wide.lines.at(-1).includes('L lyrics'));
+  assert.ok(app.layout(withLyrics(), { cols: 120, rows: 24, t: english, paint: plain }).lines.at(-1).includes('L hide lyrics'));
+  // Search results keep the left part too.
+  const searching = app.layout(withLyrics({ results: searchResults, focus: 'results' }), { cols: 120, rows: 24, t: english, paint: plain });
+  assert.ok(searching.lines.some((line) => line.includes('Search results') && line.includes('Lyrics')));
+});
+
+await step('lyrics scroll no further than their last line, and say when there are none', () => {
+  const options = { cols: 80, rows: 24, t: english, paint: plain };
+  const end = app.layout(withLyrics({ cursor: { queue: 0, playlists: 0, results: 0, lyrics: 9999 } }), options);
+  assert.deepEqual(end.lyrics, { start: 25, height: 12, total: 37 });
+  assert.ok(end.lines.some((line) => line.includes('마지막 줄')) && end.lines.some((line) => line.includes('Source: LyricFind')));
+  assert.match(end.lines.join('\n'), /26–37 of 37/);
+  assert.equal(app.layout(withLyrics({ cursor: { queue: 0, playlists: 0, results: 0, lyrics: -5 } }), options).lyrics.start, 0);
+  // Short lyrics: nothing to scroll, no range shown.
+  const short = app.layout(withLyrics({ lyrics: { status: 'ready', text: 'One\nTwo', source: '' } }), options);
+  assert.deepEqual(short.lyrics, { start: 0, height: 12, total: 2 });
+  assert.ok(!/ of \d/.test(short.lines.join('\n')));
+
+  const said = (view, t = english) => app.layout(withLyrics({ lyrics: view }), { ...options, t }).lines.join('\n');
+  assert.ok(said({ status: 'loading' }).includes('Loading lyrics…'));
+  assert.ok(said({ status: 'none' }).includes('No lyrics for this song.'));
+  assert.ok(said({ status: 'none' }, korean).includes('이 곡에는 가사가 없습니다.'));
+  assert.ok(said({ status: 'error', error: 'The request to YouTube Music failed.' }).includes('The request to YouTube Music failed.'));
+  // Nothing of the lyrics shows through the help screen or before connecting.
+  assert.equal(app.layout(withLyrics({ help: true }), options).lyrics, null);
+  assert.equal(app.layout(withLyrics({ session: session('waiting') }), options).lyrics, null);
+});
+
+await step('lyrics fit every terminal size, in both languages and every state', () => {
+  const views = [words, { status: 'loading' }, { status: 'none' }, { status: 'error', error: '요청이 실패했습니다. '.repeat(12) }, { status: 'ready', text: 'x'.repeat(500) + '\n' + '가'.repeat(300), source: '' }];
+  let checked = 0;
+  for (const view of views) {
+    for (const extra of [{}, { focus: 'queue' }, { results: searchResults, focus: 'results' }, { typing: 'lofi' }, { cursor: { queue: 0, playlists: 0, results: 0, lyrics: 17 } }]) {
+      for (const t of [english, korean]) {
+        for (const cols of [20, 47, 80, 99, 100, 101, 131, 200]) {
+          for (const rows of [6, 12, 24, 50]) {
+            for (const paint of [plain, colored]) {
+              const screen = app.layout(withLyrics({ lyrics: view, ...extra }), { cols, rows, t, paint });
+              assert.equal(screen.lines.length, rows);
+              for (const line of screen.lines) {
+                const w = app.width(app.stripAnsi(line));
+                assert.ok(w <= cols, `${view.status} ${cols}x${rows}: a line is ${w} wide: ${JSON.stringify(app.stripAnsi(line))}`);
+                checked++;
+              }
+              for (const hit of screen.hits) assert.ok(hit.row < rows - 3 && hit.from >= 0 && hit.from < cols, 'a click region is off the screen');
+            }
+          }
+        }
+      }
+    }
+  }
+  assert.ok(checked > 20000);
+});
+
+await step('lyrics from outside keep their line breaks and nothing else that a terminal would obey', () => {
+  const cleaned = app.toLyrics({ videoId: 'someone_else', lyrics: 'One\u001b[2J\r\nTwo\u202e\rThree\u0007\n\n\tFour  \n\n', source: 'Source:\u001b[31m LyricFind' }, 'song_abc123');
+  assert.deepEqual(cleaned, { videoId: 'song_abc123', lyrics: 'One [2J\nTwo\nThree\n\n Four', source: 'Source: [31m LyricFind' });
+  assert.ok(!/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u202e]/.test(cleaned.lyrics));
+  for (const nothing of [null, 'text', 5, {}, { lyrics: null }, { lyrics: '   \n \n' }, { lyrics: ['a'] }, { lyrics: 7, source: 'Source' }]) {
+    assert.deepEqual(app.toLyrics(nothing, 'song_abc123'), { videoId: 'song_abc123', lyrics: null, source: '' });
+  }
+  // Very long answers are cut down: at most 600 lines of at most 400 characters.
+  const huge = app.toLyrics({ lyrics: Array.from({ length: 900 }, () => 'y'.repeat(20)).join('\n') + '\n' + 'z'.repeat(5000) }, 'song_abc123');
+  assert.ok(huge.lyrics.split('\n').length <= 600);
+  assert.ok(app.toLyrics({ lyrics: 'w'.repeat(5000) }, 'song_abc123').lyrics.length <= 400);
+});
+
 await step('keys are parsed: arrows, escape, Korean text, and unknown sequences are dropped', () => {
   assert.deepEqual(app.parseKeys('\x1b[A\x1b[B\x1b[C\x1b[D'), [{ name: 'up' }, { name: 'down' }, { name: 'right' }, { name: 'left' }]);
   assert.deepEqual(app.parseKeys('\x1b'), [{ name: 'escape' }]);

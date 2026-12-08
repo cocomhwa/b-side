@@ -2,14 +2,15 @@
 // connection, draws it with render.ts, and turns key presses into commands.
 
 import { errorText, Translate } from '../../core/i18n';
-import { findMusic, playlistTracks } from '../../core/library';
+import { findMusic, playlistTracks, songLyrics } from '../../core/library';
 import { Link } from '../../core/link';
 import { toPlaylists } from '../../core/parse';
 import { Playlist, Progress, SearchResult, Session } from '../../core/protocol';
 import { watchToken } from '../../core/token';
 import { ArtMode, fetchArt, itermImage } from './art';
 import { createLink } from './client';
-import { Action, actionAt, entriesFor, Entry, Focus, Hit, layout, listHeights, Model, Songs, upcoming } from './render';
+import { loadConfig, saveConfig } from './config';
+import { Action, actionAt, entriesFor, Entry, Focus, Hit, layout, listHeights, LyricsView, lyricsPlacement, Model, Songs, upcoming } from './render';
 import { Paint } from './text';
 
 export interface TuiOptions {
@@ -107,7 +108,9 @@ export async function runTui({ port, t, paint, mouse, art }: TuiOptions): Promis
     playlists: [],
     playlistsLoading: false,
     focus: 'queue',
-    cursor: { queue: 0, playlists: 0, results: 0 },
+    cursor: { queue: 0, playlists: 0, results: 0, lyrics: 0 },
+    // Whether the lyrics are on is remembered from the last time.
+    lyrics: loadConfig().lyrics ? { status: 'loading' } : null,
     typing: null,
     results: null,
     filters: [],
@@ -140,6 +143,51 @@ export async function runTui({ port, t, paint, mouse, art }: TuiOptions): Promis
   let coverUrl = '';
   let cover: Buffer | null = null;
 
+  // Lyrics: which song they are for, how many of their lines fit on screen, and the ones already fetched.
+  let lyricsFor = '';
+  let lyricsRoom = 1;
+  const lyricsSeen = new Map<string, LyricsView>();
+
+  /** Fetches the current song's lyrics while they are switched on; draws again once they are here. */
+  function loadLyrics(): void {
+    if (!model.lyrics) {
+      lyricsFor = '';
+      return;
+    }
+    const videoId = model.session.player?.track?.videoId ?? '';
+    if (videoId === lyricsFor) return;
+    lyricsFor = videoId;
+    model.cursor.lyrics = 0;
+    const known = lyricsSeen.get(videoId);
+    if (!videoId || known) {
+      model.lyrics = known ?? { status: 'none' };
+      return;
+    }
+    model.lyrics = { status: 'loading' };
+    void songLyrics(link, videoId)
+      .then(
+        (found): LyricsView => (found.lyrics ? { status: 'ready', text: found.lyrics, source: found.source } : { status: 'none' }),
+        (error: Error): LyricsView => ({ status: 'error', error: errorText(error.message, t) }),
+      )
+      .then((view) => {
+        // A failure is not kept, so switching the lyrics off and on (or g) asks again.
+        if (view.status !== 'error') {
+          lyricsSeen.set(videoId, view);
+          if (lyricsSeen.size > 30) lyricsSeen.delete(lyricsSeen.keys().next().value as string);
+        }
+        if (lyricsFor !== videoId || !model.lyrics) return;
+        model.lyrics = view;
+        draw();
+      });
+  }
+
+  /** Keeps the keyboard on something that is on screen: on a narrow terminal the lyrics take the lists' place. */
+  function settleFocus(cols: number): void {
+    const placement = lyricsPlacement(model, cols);
+    if (placement === 'stacked') model.focus = 'lyrics';
+    else if (!placement && model.focus === 'lyrics') model.focus = model.results !== null || model.searching ? 'results' : 'queue';
+  }
+
   /** Fetches the current song's cover when the song changes; draws again once it is here. */
   function loadCover(): void {
     const url = (model.art && model.session.player?.track?.thumbnail) || '';
@@ -162,8 +210,15 @@ export async function runTui({ port, t, paint, mouse, art }: TuiOptions): Promis
     const cols = stdout.columns || 80;
     const rows = stdout.rows || 24;
     loadCover();
+    loadLyrics();
+    settleFocus(cols);
     const screen = layout(model, { cols, rows, t, paint });
     hits = screen.hits;
+    if (screen.lyrics) {
+      // The layout knows how far the lyrics can scroll; remember where that left them.
+      model.cursor.lyrics = screen.lyrics.start;
+      lyricsRoom = screen.lyrics.height;
+    }
 
     // Each line is written at its own position. Where the cover sits, writing
     // starts to its right, because overwriting a picture's cells erases it.
@@ -206,14 +261,16 @@ export async function runTui({ port, t, paint, mouse, art }: TuiOptions): Promis
   }
 
   function clampCursors(): void {
-    const sizes: Record<Focus, number> = {
+    const sizes = {
       queue: upcoming(model.session.player).length,
       playlists: model.playlists.length,
       results: model.results?.length ?? 0,
     };
-    for (const key of Object.keys(sizes) as Focus[]) {
+    for (const key of ['queue', 'playlists', 'results'] as const) {
       model.cursor[key] = Math.max(0, Math.min(sizes[key] - 1, model.cursor[key]));
     }
+    // How far the lyrics scroll depends on the screen; the layout holds that end.
+    model.cursor.lyrics = Math.max(0, model.cursor.lyrics);
   }
 
   /** Lays the lists out again after playlists, results, or an open playlist changed. */
@@ -346,6 +403,7 @@ export async function runTui({ port, t, paint, mouse, art }: TuiOptions): Promis
 
   /** How many lines of the list in use are on screen: what Page Up and Page Down move by. */
   function pageSize(): number {
+    if (model.focus === 'lyrics') return Math.max(1, lyricsRoom - 1);
     const heights = listHeights(stdout.rows || 24, model.results !== null, model.filters.length > 0, upcoming(model.session.player).length, model.playlists.length);
     return Math.max(1, heights[model.focus]);
   }
@@ -459,8 +517,8 @@ export async function runTui({ port, t, paint, mouse, art }: TuiOptions): Promis
       const action = actionAt(hits, key.row, key.col);
       if (action) perform(action);
     } else {
-      // The wheel moves through the list under the pointer (or the one in use).
-      const under = hits.find((entry) => entry.row === key.row && (entry.action.type === 'row' || entry.action.type === 'focus'));
+      // The wheel moves through the list (or the lyrics) under the pointer, or the one in use.
+      const under = hits.find((entry) => entry.row === key.row && key.col >= entry.from && key.col < entry.to && (entry.action.type === 'row' || entry.action.type === 'focus'));
       if (under && 'list' in under.action) model.focus = under.action.list;
       move(key.mouse === 'wheelUp' ? -3 : 3);
     }
@@ -548,15 +606,32 @@ export async function runTui({ port, t, paint, mouse, art }: TuiOptions): Promis
       case '/':
         model.typing = '';
         break;
+      case 'L':
+        // Lyrics on or off; remembered for the next time.
+        model.lyrics = model.lyrics ? null : { status: 'loading' };
+        lyricsFor = '';
+        try {
+          saveConfig({ lyrics: !!model.lyrics });
+        } catch {
+          // Not being able to remember it is no reason to stop.
+        }
+        break;
       case 'g':
+        lyricsFor = '';
         songs.clear();
         for (const id of openLists) void loadSongs(id);
         void loadPlaylists();
         break;
       case 'tab':
-      case 'backtab':
-        if (model.results === null && !model.searching) model.focus = model.focus === 'queue' ? 'playlists' : 'queue';
+      case 'backtab': {
+        // Through what is on screen: the lists, and the lyrics when they have a column of their own.
+        const lists: Focus[] = model.results !== null || model.searching ? ['results'] : ['queue', 'playlists'];
+        const placement = lyricsPlacement(model, stdout.columns || 80);
+        const order: Focus[] = placement === 'stacked' ? ['lyrics'] : placement === 'side' ? [...lists, 'lyrics'] : lists;
+        const at = Math.max(0, order.indexOf(model.focus));
+        model.focus = order[(at + (name === 'tab' ? 1 : order.length - 1)) % order.length];
         break;
+      }
       case 'up':
       case 'k':
         move(-1);

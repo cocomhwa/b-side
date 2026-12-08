@@ -166,6 +166,12 @@ const controls = (message, chrome) => {
       },
     };
   }
+  if (message.name === 'getLyrics') {
+    if (message.args.videoId === 'nowords1') return { data: { videoId: 'nowords1', lyrics: null, source: '' } };
+    // Forty verses' worth of lines, with an escape sequence tucked into one of them.
+    const lines = ['First line of the song', 'Second\u001b[2J line', '', ...Array.from({ length: 40 }, (_, index) => `Line number ${index + 3}`), '마지막 줄'];
+    return { data: { videoId: message.args.videoId, lyrics: lines.join('\r\n'), source: 'Source: LyricFind\u0007' } };
+  }
   if (message.name === 'getPlaylists') return { data: [{ id: 'PLabc', title: 'Lo-fi for Coding', subtitle: '42 songs' }] };
   if (message.name === 'queueRemove') return { ok: false, error: 'invalid_queue_index' };
   return undefined;
@@ -319,6 +325,34 @@ await step('playlists are listed; a playlist shows its songs, plays whole, or pl
   assert.deepEqual(json.tracks.map((t) => t.videoId), ['trk_1', 'trk_2']);
 });
 
+await step('lyrics prints the words of the song that is playing, cleaned, with their source', async () => {
+  const run = await bside(['lyrics'], { dir });
+  assert.equal(run.code, 0, run.stderr);
+  assert.deepEqual(chrome.commands.at(-1), { name: 'getLyrics', args: { videoId: chrome.state.track.videoId } });
+  const lines = run.stdout.split('\n');
+  assert.match(lines[0], / — /, 'the first line names the song');
+  assert.deepEqual(lines.slice(1, 5), ['', 'First line of the song', 'Second [2J line', '']);
+  assert.ok(run.stdout.includes('Line number 42\n마지막 줄\n\nSource: LyricFind'));
+  assert.ok(!/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/.test(run.stdout), 'a control character was printed');
+
+  const json = JSON.parse((await bside(['lyrics', '--json'], { dir })).stdout);
+  assert.equal(json.videoId, chrome.state.track.videoId);
+  assert.equal(json.lyrics.split('\n').length, 44);
+  assert.equal(json.source, 'Source: LyricFind');
+
+  chrome.state = makeState({ track: song('nowords1', 'Instrumental', 'Nobody') });
+  const none = await bside(['lyrics'], { dir });
+  assert.equal(none.code, 0);
+  assert.equal(none.stdout, 'No lyrics for this song.\n');
+  assert.equal(JSON.parse((await bside(['lyrics', '--json'], { dir })).stdout).lyrics, null);
+
+  chrome.state = makeState({ track: null, queue: [] });
+  const idle = await bside(['lyrics'], { dir });
+  assert.equal(idle.code, 1);
+  assert.match(idle.stderr, /Nothing is playing/);
+  chrome.state = makeState();
+});
+
 await step('with a Chrome extension from before 0.4, search still works (songs only)', async () => {
   chrome.stop();
   chrome = fakeChrome(port, {
@@ -431,10 +465,10 @@ status = pty.spawn(sys.argv[1:])
 sys.exit(os.waitstatus_to_exitcode(status) if hasattr(os, "waitstatus_to_exitcode") else status >> 8)
 `;
 
-function inTerminal(keys, { dir, env = {} }) {
+function inTerminal(keys, { dir, env = {}, cols = 90, rows = 30 }) {
   return new Promise((resolve, reject) => {
     const quote = (text) => `'${text.replace(/'/g, `'\\''`)}'`;
-    const command = `stty rows 30 cols 90; exec ${quote(process.execPath)} ${quote(program)}`;
+    const command = `stty rows ${rows} cols ${cols}; exec ${quote(process.execPath)} ${quote(program)}`;
     const child = spawn('python3', ['-c', PTY, 'sh', '-c', command], {
       env: { ...process.env, BSIDE_CONFIG_DIR: dir, LANG: 'en_US.UTF-8', LC_ALL: '', BSIDE_LANG: '', TERM: 'xterm-256color', ...env },
       stdio: ['pipe', 'pipe', 'pipe'],
@@ -533,6 +567,52 @@ await step('the full-screen player runs in a real terminal: draws, takes keys, a
     'search result, then a song inside the opened playlist, then the whole playlist',
   );
   assert.ok(!chrome.commands.slice(0, opened + 1).some((c) => c.name === 'playVideo' && c.args.playlistId), 'opening a playlist must not play it');
+});
+
+await step('in the full-screen player, L shows the lyrics: in place of the lists when narrow, beside them when wide, and remembered', async () => {
+  chrome = fakeChrome(port, { onCommand: controls });
+  const lyricsDir = configFolder(port);
+  const saved = () => JSON.parse(readFileSync(join(lyricsDir, 'config.json'), 'utf8')).lyrics;
+  const after = (out, mark) => visible(out).slice(visible(out).lastIndexOf(mark));
+  let narrow, wide;
+  try {
+    // 90 columns: the lyrics take the lists' place; the wheel and End scroll them; L brings the lists back.
+    narrow = await inTerminal(
+      [
+        [(out) => visible(out).includes('L lyrics'), 'L'],
+        [(out) => visible(out).includes('First line of the song') && visible(out).includes('L back to lists'), '\x1b[<65;20;12M'],
+        [(out) => /4–\d+ of 46/.test(visible(out)), '\x1b[F'],
+        [(out) => visible(out).includes('Source: LyricFind'), 'L'],
+        [(out) => after(out, 'Source: LyricFind').includes('Up next'), 'q'],
+      ],
+      { dir: lyricsDir },
+    );
+    assert.equal(saved(), false, 'switching the lyrics off was not remembered');
+
+    // 130 columns: lists and lyrics side by side; tab reaches the lyrics; left on, they are there next time.
+    await inTerminal([[(out) => visible(out).includes('L lyrics'), 'L'], [(out) => visible(out).includes('First line of the song'), 'q']], { dir: lyricsDir, cols: 130 });
+    assert.equal(saved(), true, 'switching the lyrics on was not remembered');
+    wide = await inTerminal(
+      [
+        [(out) => visible(out).includes('First line of the song'), '\t\t'],
+        [(out) => visible(out).includes('L hide lyrics'), 'q'],
+      ],
+      { dir: lyricsDir, cols: 130 },
+    );
+  } catch (error) {
+    chrome.stop();
+    if (error.code === 'ENOENT') return; // no python3 on this system
+    throw error;
+  }
+  chrome.stop();
+  for (const run of [narrow, wide]) assert.equal(run.timedOut, false, `the player did not exit; last screen:\n${visible(run.output).slice(-600)}`);
+  const text = visible(narrow.output);
+  assert.ok(text.includes('Second [2J line') && !narrow.output.includes('Second\x1b[2J'), 'an escape sequence in the lyrics reached the terminal');
+  assert.ok(text.includes('마지막 줄'), 'End did not reach the last line');
+  assert.equal(chrome.commands.filter((c) => c.name === 'getLyrics').length, 3, 'one request per run; nothing is asked while the lyrics are off');
+  const side = visible(wide.output);
+  assert.ok(side.includes('Up next') && side.includes('Playlists') && side.includes('│'), 'the lists must stay beside the lyrics on a wide terminal');
+  assert.ok(side.includes('First line of the song') && side.includes('L hide lyrics'), 'the lyrics were not there from the start of the third run');
 });
 
 await step('in the full-screen player, approval needs an explicit y; other keys do not approve', async () => {

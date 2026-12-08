@@ -10,7 +10,7 @@ B-Side puts a player beside your work, so you never have to switch windows to sk
 
 | In your editor | In your terminal |
 | --- | --- |
-| <img src="docs/sidebar.png" alt="B-Side in an editor's sidebar: the current song, what is next, and playlists with one opened" width="300"> | <img src="docs/terminal.png" alt="B-Side as a full-screen player in a terminal, with the cover, the queue and playlists" width="520"> |
+| <img src="docs/sidebar.png" alt="B-Side in an editor's sidebar: the current song, its lyrics, what is next, and playlists with one opened" width="300"> | <img src="docs/terminal.png" alt="B-Side as a full-screen player in a terminal, with the cover, the queue and playlists" width="520"> |
 
 ## Where it runs
 
@@ -27,6 +27,7 @@ Every place shows the same player at the same time, and one approval of the Chro
 - **Up next**: the queue and the songs YouTube Music added on its own; jump to a song or remove it
 - **Playlists**: open a playlist to see its songs, play one song inside it, or play the whole playlist
 - **Search**: songs, videos, albums, playlists and artists, narrowed with YouTube Music's own filters; play a result at once or put it next in the queue
+- **Lyrics**: the words of the current song, where YouTube Music has them; closed until you ask for them
 - **English and Korean**, switchable at any time (see [Language](#language))
 
 <img src="docs/search.png" alt="Search results with YouTube Music's filters as chips" width="300">
@@ -83,6 +84,8 @@ For this to reach the Chrome extension, Chrome has to load it from the folder `b
 
 Click the B-Side icon in the activity bar. Everything is clickable; hover over a button to see what it does, and over a title that was cut short to read all of it. Right-click a song for more (play next, remove from the queue, copy link).
 
+- **Lyrics** sits under the player, closed at first. Open it to read the words of the current song. Drag the bar under them to make the box taller or shorter; the height, and whether it is open, are remembered. The button beside the title copies the lyrics.
+
 - The status bar shows the current song with previous / play / next, even when the sidebar is closed.
 - The Command Palette has every action under `B-Side:`; bind your own shortcuts to them.
 - Several windows all show the same player.
@@ -92,7 +95,8 @@ Click the B-Side icon in the activity bar. Everything is clickable; hover over a
 Run `bside` for the full-screen player.
 
 - **Mouse**: click a song, a playlist, a control or the progress bar; the wheel scrolls a list. The mark at the right of a playlist plays all of it. (`--no-mouse` turns this off; while it is on, selecting text needs your terminal's modifier key, usually Option or Shift.)
-- **Keys**: `space` play/pause, `n` / `p` next / previous, `←` `→` seek, `+` `-` volume, `l` like, `tab` switch lists, `enter` open a playlist or play a song, `P` play the whole playlist, `/` search, `f` step through the search filters, `?` all keys, `q` quit.
+- **Keys**: `space` play/pause, `n` / `p` next / previous, `←` `→` seek, `+` `-` volume, `l` like, `tab` switch lists, `enter` open a playlist or play a song, `P` play the whole playlist, `/` search, `f` step through the search filters, `L` lyrics, `?` all keys, `q` quit.
+- **Lyrics**: `L` shows or hides them, and that is remembered. In a terminal at least 100 columns wide they get a column beside the lists; in a narrower one they take the lists' place until you press `L` again. `tab` moves to them; `↑` `↓` and the wheel scroll.
 - **Cover**: shown in terminals that can draw pictures the way iTerm2 does (iTerm2, WezTerm). `--art off` hides it; `--art on` tries it in another terminal.
 
 One-line commands do the same things from a script or a prompt:
@@ -109,6 +113,7 @@ $ bside playlists
 1  Liked Music
 2  Lo-fi for Coding   42 songs
 $ bside playlist 2          # its songs; "bside playlist 2 play" plays all, "bside playlist 2 5" the fifth
+$ bside lyrics              # the words of the song that is playing
 ```
 
 `bside help` lists every command. A few that are easy to miss:
@@ -141,19 +146,20 @@ terminal                  cli/                `bside`: full-screen player and co
 ## Security
 
 - **Local only.** The Chrome extension and B-Side talk over `127.0.0.1`. B-Side contacts a server on its own in exactly two cases, both of them yours to control: `bside update`, which you run yourself, downloads the release from this GitHub repository; and cover pictures are loaded from Google's artwork servers, in the editor sidebar and, where covers are on, in the terminal.
-- **Your Google sign-in never leaves Chrome.** B-Side only receives song information and playback state. Playlists and search are requested inside the YouTube Music page with the page's own session; cookies are never extracted, stored or passed on.
+- **Your Google sign-in never leaves Chrome.** B-Side only receives song information and playback state. Playlists, search and lyrics are requested inside the YouTube Music page with the page's own session; cookies are never extracted, stored or passed on.
 - **Nothing connects without your approval.** The origin of each connection is checked and the first connection must be approved by you, by comparing a 4-digit code. Nothing approves automatically: in the terminal only an explicit `y` does, and a command run without a terminal (a script, a pipe) cannot approve at all.
 - **The token.** After approval a random token is used. It is kept in `~/.config/b-side/token`, readable only by you (mode `0600`, in a folder with mode `0700`), so that every place shares one approval. B-Side refuses a token file that is a link, belongs to someone else, or that other users could read; such a file is discarded and approval is asked for again. The token only allows controlling playback and reading what is playing. Any program already running as you could read this file, but such a program could also control your browser directly.
 - **Updates are verified.** `bside update` talks to GitHub only, over HTTPS, checking every redirect. Each file is compared with the SHA-256 list published with the release before anything is installed; one mismatch stops the whole update. Files of the Chrome extension cannot be written outside its folder. The only program it starts is your editor's own command-line tool (`code` and its relatives), by name, without a shell. These checks protect against a damaged or swapped download; like any updater, they cannot help if the repository itself were taken over.
-- **Text from outside is cleaned.** Titles, artists and search results have control characters and invisible direction marks removed before they are shown, so a song title cannot send escape sequences to your terminal. Ids are only accepted if they look like YouTube ids. The sidebar never interprets outside text as HTML and loads scripts only from the extension itself. A cover is only handed to the terminal if it really is an image from an artwork server.
+- **Text from outside is cleaned.** Titles, artists, search results and lyrics have control characters and invisible direction marks removed before they are shown, so a song title cannot send escape sequences to your terminal. Ids are only accepted if they look like YouTube ids. The sidebar never interprets outside text as HTML and loads scripts only from the extension itself. A cover is only handed to the terminal if it really is an image from an artwork server.
 
 ## Good to know
 
 - B-Side does not use an official YouTube Music API; it relies on the internals of the web page. When YouTube Music changes, some features may stop working until `chrome-extension/inject.js` is updated.
 - If the page internals cannot be reached, B-Side falls back to a limited mode where only play / pause / skip / volume work. Reloading the YouTube Music window usually fixes it.
 - Reordering the queue by dragging is not supported yet.
+- Lyrics are plain text. Lyrics that follow the song line by line are not available: YouTube Music does not give those to its web page.
 - An opened playlist shows the first page of songs YouTube Music returns (about a hundred). Playing the playlist still plays all of it.
-- All parts should be the same version; `bside update` keeps them so. With an older Chrome extension, search finds songs only and playlists cannot be opened.
+- All parts should be the same version; `bside update` keeps them so. With an older Chrome extension, search finds songs only, playlists cannot be opened and lyrics are not shown.
 - The terminal program is tested on macOS and Linux; on Windows it is untried. "Open app" in the editor finds the Chrome web app directly only on macOS.
 
 ## Development

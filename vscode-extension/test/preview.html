@@ -170,6 +170,32 @@
         error: { link: 'error', pairingCode: null, player: null, error: 'port_in_use' },
       };
 
+      // Lyrics written for this preview (not from a real song).
+      const verses = korean
+        ? [
+            ['사무실 불은 열 시에 꺼지고', '나는 아직 화면 앞에 있어', '한 줄만 더 쓰고 갈게', '한 시간 전에도 그랬지'],
+            ['새벽 커밋, 그대로 올려', '달 말고는 보는 이 없어', '테스트는 초록, 커피는 식고', '아침이 오면 다 지난 일'],
+            ['세미콜론 하나 빠진 자리', '찾는 데 밤이 다 갔네', '로그는 길고 답은 짧아', '결국 오타 하나였네'],
+          ]
+        : [
+            ['The office lights went out at ten', "I'm still here with my screen again", "One more line and then I'll go", "That's what I said an hour ago"],
+            ['Midnight commit, push it through', "Nobody's watching but the moon", "Tests are green, the coffee's cold", "Morning comes, the story's told"],
+            ['A missing semicolon somewhere', 'Took the whole night to find', 'The logs are long, the answer short', 'A typo all this time'],
+          ];
+      const lyricsText = [verses[0], verses[1], verses[2], verses[1], verses[0], verses[1]].map((verse) => verse.join('\n')).join('\n\n');
+
+      // ?lyrics=open|none|error|slow opens the lyrics in that state; without it the preview remembers
+      // what you did last (open or closed, and the height), the way the extension does.
+      const lyricsMode = params.get('lyrics');
+      const savedLyrics = () => {
+        try {
+          return JSON.parse(localStorage.getItem('bside-preview-lyrics')) || { open: false, height: 210 };
+        } catch {
+          return { open: false, height: 210 };
+        }
+      };
+      const lyricsPrefs = () => (lyricsMode ? { open: true, height: Number(params.get('lyricsHeight')) || savedLyrics().height } : savedLyrics());
+
       const sent = [];
       window.__sent = sent;
       const push = (message) => window.postMessage(message, '*');
@@ -180,7 +206,7 @@
         postMessage: (message) => {
           sent.push(message);
           if (message.type === 'ready') {
-            push({ type: 'config', config: { queuePreviewCount: 5, port: 47821 } });
+            push({ type: 'config', config: { queuePreviewCount: 5, port: 47821, lyrics: lyricsPrefs() } });
             push({ type: 'session', session: sessions[stateName] || sessions.playing });
             push({ type: 'playlists', playlists });
             if (stateName === 'search') push({ type: 'focusSearch' });
@@ -228,6 +254,16 @@
             // No filter: everything. "Songs" (filter0) and "Videos" (filter1): songs only. Otherwise lists only.
             const items = !message.params ? [...songs, ...lists] : ['filter0', 'filter1'].includes(message.params) ? songs : lists;
             setTimeout(() => push({ type: 'searchResults', requestId: message.requestId, items, filters }), 150);
+          }
+          if (message.type === 'lyricsPrefs') localStorage.setItem('bside-preview-lyrics', JSON.stringify({ open: message.open, height: message.height }));
+          if (message.type === 'lyrics') {
+            const answer =
+              lyricsMode === 'none'
+                ? { lyrics: null, source: '' }
+                : lyricsMode === 'error'
+                  ? { error: korean ? 'YouTube Music에 보낸 요청이 실패했습니다.' : 'The request to YouTube Music failed.' }
+                  : { lyrics: lyricsText, source: korean ? '출처: LyricFind' : 'Source: LyricFind' };
+            setTimeout(() => push({ type: 'lyrics', requestId: message.requestId, ...answer }), lyricsMode === 'slow' ? 60000 : 200);
           }
           if (message.type === 'playlistTracks') {
             const tracks = songs.slice(1, 6).map(([title, artist, duration, color], index) => ({ videoId: message.playlistId + '-' + index, title, artist, duration, thumbnail: art(color) }));

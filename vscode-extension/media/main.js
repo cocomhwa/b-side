@@ -37,6 +37,7 @@
     refresh:
       'M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z',
     bars: 'M5 12h3v8H5zm5.5-8h3v16h-3zM16 9h3v11h-3z',
+    copy: 'M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z',
   };
 
   const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -155,6 +156,18 @@
   /** Bumped whenever an open list or its songs change, so the lists redraw. */
   let listsVersion = 0;
 
+  // Lyrics stay closed until asked for, so nothing is requested for people who
+  // never open them. Whether they are open, and how tall the box is, is kept
+  // by the extension, so it is the same in every window and after a restart.
+  const LYRICS_MIN_HEIGHT = 63;
+  const LYRICS_MAX_HEIGHT = 2000;
+  const LYRICS_DEFAULT_HEIGHT = 210;
+  const lyricsUi = { open: false, height: LYRICS_DEFAULT_HEIGHT };
+  /** The lyrics of one song: { videoId, status: 'loading' | 'ready' | 'none' | 'error', text, source, error, requestId } */
+  let lyrics = null;
+  let lyricsRequest = 0;
+  let resizingLyrics = false;
+
   // Position is extrapolated between updates so the bar moves smoothly.
   const clock = { position: 0, at: performance.now(), playing: false, duration: 0 };
   let seeking = false;
@@ -172,7 +185,8 @@
   context(app, {});
   const el = {};
 
-  function section(id, title) {
+  /** `control` ({ collapsed(), toggle() }) replaces the remembered open/closed state for a section that keeps its own. */
+  function section(id, title, control) {
     const root = h('section', 'sec');
     const header = h('div', 'sec-h');
     header.tabIndex = 0;
@@ -185,13 +199,17 @@
     const body = h('div', 'sec-b');
     root.append(header, body);
     const apply = () => {
-      const collapsed = !!ui.collapsed[id];
+      const collapsed = control ? control.collapsed() : !!ui.collapsed[id];
       root.classList.toggle('collapsed', collapsed);
       header.setAttribute('aria-expanded', String(!collapsed));
     };
     const toggle = () => {
-      ui.collapsed[id] = !ui.collapsed[id];
-      persist();
+      if (control) {
+        control.toggle();
+      } else {
+        ui.collapsed[id] = !ui.collapsed[id];
+        persist();
+      }
       apply();
     };
     header.addEventListener('click', toggle);
@@ -203,7 +221,7 @@
       }
     });
     apply();
-    return { root, body, extra };
+    return { root, body, extra, apply };
   }
 
   function build() {
@@ -314,6 +332,32 @@
     el.nowEmpty = h('div', 'empty', t('nowEmpty'));
     now.body.append(el.now, el.nowEmpty);
 
+    // Lyrics
+    const words = section('lyrics', t('lyrics'), { collapsed: () => !lyricsUi.open, toggle: toggleLyrics });
+    el.lyricsSection = words.root;
+    el.lyricsApply = words.apply;
+    el.lyricsCopy = iconButton('copy', t('copyLyrics'), () => lyrics && lyrics.status === 'ready' && send('copyLyrics', { videoId: lyrics.videoId }), 'small');
+    words.extra.appendChild(el.lyricsCopy);
+    el.lyricsNote = h('div', 'empty');
+    el.lyricsRetry = h('button', 'more', t('tryAgain'));
+    el.lyricsRetry.type = 'button';
+    el.lyricsRetry.addEventListener('click', () => lyrics && loadLyrics(lyrics.videoId));
+    el.lyricsBox = h('div', 'lyrics');
+    el.lyricsBox.tabIndex = 0;
+    el.lyricsBox.setAttribute('role', 'region');
+    el.lyricsBox.setAttribute('aria-label', t('lyrics'));
+    el.lyricsText = h('div', 'lyrics-text');
+    el.lyricsSource = h('div', 'lyrics-source');
+    el.lyricsBox.append(el.lyricsText, el.lyricsSource);
+    el.lyricsGrip = h('div', 'grip');
+    el.lyricsGrip.tabIndex = 0;
+    el.lyricsGrip.setAttribute('role', 'separator');
+    el.lyricsGrip.setAttribute('aria-orientation', 'horizontal');
+    el.lyricsGrip.setAttribute('aria-valuemin', String(LYRICS_MIN_HEIGHT));
+    setLabel(el.lyricsGrip, t('resizeLyrics'));
+    wireLyricsGrip();
+    words.body.append(el.lyricsNote, el.lyricsRetry, el.lyricsBox, el.lyricsGrip);
+
     // Up next
     const queue = section('queue', t('upNext'));
     el.queueSection = queue.root;
@@ -359,7 +403,7 @@
     el.results.append(resultsHeader, el.filters, el.resultsList);
     el.results.hidden = true;
 
-    el.main.append(el.notice, now.root, queue.root, lists.root, el.results);
+    el.main.append(el.notice, now.root, words.root, queue.root, lists.root, el.results);
     app.append(el.search, el.gate, el.main);
   }
 
@@ -502,6 +546,110 @@
     clock.position = progress.positionSec;
     clock.at = performance.now();
     clock.playing = progress.playing && !progress.buffering;
+  }
+
+  // ------------------------------------------------------------------ lyrics
+
+  function saveLyricsPrefs() {
+    send('lyricsPrefs', { open: lyricsUi.open, height: lyricsUi.height });
+  }
+
+  function toggleLyrics() {
+    lyricsUi.open = !lyricsUi.open;
+    saveLyricsPrefs();
+    renderLyrics();
+  }
+
+  function loadLyrics(videoId) {
+    lyrics = { videoId, status: 'loading', requestId: ++lyricsRequest };
+    send('lyrics', { videoId, requestId: lyrics.requestId });
+    renderLyrics();
+  }
+
+  /** The tallest the box may be: no taller than the words themselves. */
+  function lyricsHeightLimit() {
+    return Math.max(LYRICS_MIN_HEIGHT, Math.min(LYRICS_MAX_HEIGHT, el.lyricsBox.scrollHeight));
+  }
+
+  function setLyricsHeight(height) {
+    lyricsUi.height = Math.round(Math.max(LYRICS_MIN_HEIGHT, Math.min(lyricsHeightLimit(), height)));
+    applyLyricsHeight();
+  }
+
+  // The saved height is an upper limit: short lyrics take only the room they need.
+  function applyLyricsHeight() {
+    el.lyricsBox.style.maxHeight = `${lyricsUi.height}px`;
+    el.lyricsGrip.setAttribute('aria-valuenow', String(lyricsUi.height));
+    el.lyricsGrip.setAttribute('aria-valuemax', String(LYRICS_MAX_HEIGHT));
+  }
+
+  /** Drag the bar under the lyrics to make the box taller or shorter; arrow keys do the same, a double click resets it. */
+  function wireLyricsGrip() {
+    const grip = el.lyricsGrip;
+    let startY = 0;
+    let startHeight = 0;
+    grip.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      resizingLyrics = true;
+      startY = event.clientY;
+      startHeight = el.lyricsBox.getBoundingClientRect().height;
+      grip.setPointerCapture(event.pointerId);
+      grip.classList.add('dragging');
+    });
+    grip.addEventListener('pointermove', (event) => {
+      if (resizingLyrics) setLyricsHeight(startHeight + event.clientY - startY);
+    });
+    const finish = () => {
+      if (!resizingLyrics) return;
+      resizingLyrics = false;
+      grip.classList.remove('dragging');
+      saveLyricsPrefs();
+    };
+    grip.addEventListener('pointerup', finish);
+    grip.addEventListener('pointercancel', finish);
+    grip.addEventListener('dblclick', () => {
+      setLyricsHeight(LYRICS_DEFAULT_HEIGHT);
+      saveLyricsPrefs();
+    });
+    grip.addEventListener('keydown', (event) => {
+      const current = el.lyricsBox.getBoundingClientRect().height;
+      const target = { ArrowUp: current - 21, ArrowDown: current + 21, Home: LYRICS_MIN_HEIGHT, End: LYRICS_MAX_HEIGHT }[event.key];
+      if (target === undefined) return;
+      event.preventDefault();
+      setLyricsHeight(target);
+      saveLyricsPrefs();
+    });
+  }
+
+  let lyricsKey = null;
+
+  function renderLyrics() {
+    const track = session.player && session.player.track;
+    el.lyricsSection.hidden = !track;
+    el.lyricsApply();
+    if (!track) return;
+    if (lyricsUi.open && (!lyrics || lyrics.videoId !== track.videoId)) {
+      loadLyrics(track.videoId);
+      return;
+    }
+    const shown = lyricsUi.open && lyrics ? lyrics : null;
+    const key = shown ? `${shown.videoId} ${shown.status} ${shown.requestId}` : '';
+    if (key !== lyricsKey) {
+      lyricsKey = key;
+      const status = shown ? shown.status : '';
+      el.lyricsCopy.hidden = status !== 'ready';
+      el.lyricsBox.hidden = status !== 'ready';
+      el.lyricsGrip.hidden = status !== 'ready';
+      el.lyricsRetry.hidden = status !== 'error';
+      el.lyricsNote.hidden = !status || status === 'ready';
+      el.lyricsNote.textContent = { loading: t('loadingLyrics'), none: t('noLyrics'), error: (shown && shown.error) || '' }[status] || '';
+      el.lyricsText.textContent = status === 'ready' ? shown.text : '';
+      el.lyricsSource.textContent = status === 'ready' ? shown.source : '';
+      el.lyricsSource.hidden = !el.lyricsSource.textContent;
+      el.lyricsBox.scrollTop = 0;
+    }
+    if (!resizingLyrics) applyLyricsHeight();
   }
 
   function thumb(url, fallbackIcon) {
@@ -775,6 +923,7 @@
     if (!session.player) return;
     renderNotice();
     renderNow();
+    renderLyrics();
     renderQueue(false);
     renderPlaylists();
     renderResults();
@@ -848,6 +997,11 @@
         if (session.player) renderPlaylists();
         break;
       case 'config':
+        if (message.config.lyrics && !resizingLyrics) {
+          lyricsUi.open = !!message.config.lyrics.open;
+          lyricsUi.height = message.config.lyrics.height;
+          if (session.player) renderLyrics();
+        }
         config = { ...config, ...message.config };
         if (session.player) renderQueue(true);
         else renderGate();
@@ -875,6 +1029,13 @@
         renderResults();
         break;
       }
+      case 'lyrics':
+        if (!lyrics || lyrics.requestId !== message.requestId) break;
+        lyrics = message.error
+          ? { ...lyrics, status: 'error', error: message.error }
+          : { ...lyrics, status: message.lyrics ? 'ready' : 'none', text: message.lyrics || '', source: message.source || '' };
+        renderLyrics();
+        break;
       case 'focusSearch':
         openSearch();
         break;
