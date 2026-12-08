@@ -46,6 +46,9 @@ jobs:
           npm run package --workspace vscode-extension
           cp vscode-extension/*.vsix release/
           cp cli/dist/bside.js "release/bside-$VERSION.js"
+          # The same file under a name that does not change, so that the install
+          # instructions can point at releases/latest/download/bside.js.
+          cp cli/dist/bside.js release/bside.js
           (cd chrome-extension && zip -r "../release/chrome-extension-$VERSION.zip" .)
           # The same extension as one JSON file, which `bside update` installs from.
           node tools/bundle-chrome.mjs "release/chrome-extension-$VERSION.json"

@@ -37,41 +37,76 @@ B-Side는 작업 화면 옆에 플레이어를 띄웁니다. 곡을 넘기거나
 
 ## 설치
 
-B-Side는 세 부분으로 이루어져 있습니다. Chrome 확장 프로그램은 항상 필요하고, 에디터 익스텐션과 터미널 프로그램은 쓰고 싶은 쪽(또는 둘 다)을 설치하면 됩니다.
+몇 분이면 끝납니다. **Chrome**과 **Node.js 18 이상**이 필요합니다. `node --version`으로 설치 여부를 확인할 수 있고, 없으면 [nodejs.org](https://nodejs.org)에서 받습니다. 아래 명령은 macOS와 Linux용입니다.
 
-### 간단한 방법
+### 1. `bside` 받기
 
-1. [Releases](https://github.com/cocomhwa/b-side/releases) 페이지에서 `bside-<버전>.js`를 내려받아(Node.js 18 이상 필요) `PATH`에 있는 폴더에 `bside`라는 이름으로 둡니다.
+```bash
+mkdir -p ~/.local/bin && curl -fsSL https://github.com/cocomhwa/b-side/releases/latest/download/bside.js -o ~/.local/bin/bside && chmod +x ~/.local/bin/bside
+```
 
-   ```bash
-   chmod +x bside-<버전>.js && mv bside-<버전>.js ~/.local/bin/bside
-   ```
+실행되는지 확인합니다.
 
-2. 나머지는 `bside`가 받아 오게 합니다.
+```bash
+bside --version
+```
 
-   ```bash
-   bside update --with-vscode
-   ```
+"command not found"라고 나오면 셸이 아직 `~/.local/bin`을 찾아보지 않는 것입니다. 아래를 한 번 실행한 뒤 터미널을 새로 엽니다.
 
-   VS Code 익스텐션을 설치하고(터미널만 쓸 거라면 `--with-vscode`를 빼세요), Chrome 확장 프로그램 파일을 한 폴더에 넣은 뒤 그 폴더 경로를 알려 줍니다.
+```bash
+echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
+```
 
-3. Chrome에서 `chrome://extensions`를 열고 **개발자 모드**를 켠 다음, **압축해제된 확장 프로그램을 로드합니다**를 눌러 그 폴더를 선택합니다. Mac의 파일 선택 창에서는 Cmd+Shift+G를 누르면 경로를 붙여넣을 수 있습니다.
+(bash를 쓴다면 `~/.zshrc` 대신 `~/.bashrc`로 적습니다.)
 
-4. Chrome에서 YouTube Music을 열고(탭으로 열거나, 주소창의 설치 아이콘으로 앱으로 설치해도 됩니다) [연결을 승인](#연결-승인-최초-1회)합니다.
+### 2. 나머지는 `bside`가 설치
 
-### 직접 설치
+```bash
+bside update --with-vscode
+```
 
-[Releases](https://github.com/cocomhwa/b-side/releases) 페이지에서 받습니다.
+VS Code 익스텐션을 설치하고, Chrome 확장 프로그램 파일을 한 폴더에 넣은 뒤 그 경로를 알려 줍니다(보통 `~/.config/b-side/chrome-extension`). 터미널만 쓸 거라면 `--with-vscode`를 뺍니다.
 
-- `chrome-extension-<버전>.zip`: 압축을 풀고 위 3번처럼 Chrome에 폴더를 로드
-- `b-side-<버전>.vsix`: `code --install-extension b-side-<버전>.vsix`, 또는 확장 보기에서 **VSIX에서 설치**
-- `bside-<버전>.js`: 터미널 프로그램. 위 1번과 같음
+VS Code를 찾지 못한다고 나오면, VS Code의 명령 팔레트에서 **Shell Command: Install 'code' command in PATH**를 실행한 뒤 위 명령을 다시 실행합니다.
 
-### 연결 승인 (최초 1회)
+### 3. Chrome에 확장 프로그램 추가
 
-YouTube Music을 연 상태에서 B-Side가 4자리 코드를 보여 줍니다. 에디터에서는 사이드바에, 터미널에서는 `bside`를 실행하면 나옵니다. Chrome 확장 프로그램 아이콘에 같은 숫자가 표시되어 있으면 **허용**을 누릅니다(터미널에서는 `y`).
+1. Chrome 주소창에 `chrome://extensions`를 입력합니다.
+2. 오른쪽 위의 **개발자 모드**를 켭니다.
+3. **압축해제된 확장 프로그램을 로드합니다**를 누릅니다.
+4. 2단계에서 나온 폴더를 선택합니다. Mac에서는 파일 선택 창에서 Cmd+Shift+G를 누르고 `~/.config/b-side/chrome-extension`을 붙여넣습니다.
+
+목록에 "B-Side Bridge"가 나타나면 된 것입니다. 이 단계는 한 번만 하면 되고, 이후에는 `bside update`가 그 폴더를 최신으로 유지합니다.
+
+### 4. YouTube Music을 열고 연결 허용
+
+1. Chrome에서 [music.youtube.com](https://music.youtube.com)을 열고 로그인합니다. (주소창의 설치 아이콘으로 앱으로 설치해도 됩니다.) 이미 열려 있었다면 한 번 새로고침합니다.
+2. VS Code에서 B-Side 사이드바를 열거나, 터미널에서 `bside`를 실행합니다. 4자리 코드가 나옵니다.
+3. Chrome 확장 프로그램 아이콘에 같은 숫자가 표시되어 있으면 **허용**을 누릅니다(터미널에서는 `y`).
 
 <img src="docs/pairing.ko.png" alt="4자리 코드가 표시된 승인 화면" width="300">
+
+이것으로 끝입니다. YouTube Music에서 곡을 재생하면 B-Side에 나타납니다. 터미널에서 확인하려면:
+
+```bash
+bside status
+```
+
+### 잘 안 될 때
+
+- **사이드바에 계속 "YouTube Music을 열어 주세요"만 나올 때**: YouTube Music 창을 새로고침하고, Chrome 도구 모음의 확장 프로그램 아이콘을 눌러 상태를 확인합니다.
+- **"제한 모드"라고 나올 때**: YouTube Music 창을 새로고침합니다. 확장 프로그램을 추가하기 전에 열려 있던 창에서는 일부 기능을 쓸 수 없습니다.
+- **포트가 이미 사용 중일 때**: VS Code의 `bside.port`(터미널은 `--port`)와 Chrome 확장 프로그램 팝업의 포트를 같은 새 번호로 바꿉니다.
+
+### 터미널 프로그램 없이 설치
+
+모든 부분은 [Releases](https://github.com/cocomhwa/b-side/releases) 페이지에도 있어서 직접 설치할 수 있습니다.
+
+- `chrome-extension-<버전>.zip`: 압축을 풀고 3단계처럼 Chrome에 폴더를 로드
+- `b-side-<버전>.vsix`: `code --install-extension b-side-<버전>.vsix`, 또는 확장 보기에서 **VSIX에서 설치**
+- `bside-<버전>.js`: 그 버전의 터미널 프로그램 (`bside.js`는 항상 최신 버전)
+
+이렇게 설치하면 업데이트도 직접 해야 합니다.
 
 ## 업데이트
 
@@ -81,7 +116,7 @@ bside update
 
 터미널 프로그램, 에디터 익스텐션, Chrome 확장 프로그램 파일을 모두 최신 릴리스로 바꿉니다. 열려 있는 에디터 창에는 다시 불러오라는 안내가 뜨고, Chrome 확장 프로그램은 스스로 다시 로드됩니다(YouTube Music도 함께 새로고침되어 재생이 잠깐 멈춥니다. `--keep-playing`을 붙이면 나중으로 미룹니다). `bside update --check`는 새 버전이 있는지만 알려 줍니다.
 
-Chrome 확장 프로그램까지 업데이트되려면 Chrome이 `bside update`가 관리하는 폴더("간단한 방법"의 그 폴더)에서 확장 프로그램을 불러오고 있어야 합니다. 다른 곳에서 불러오고 있다면 `bside update`가 그 사실과 바꿔야 할 폴더를 알려 줍니다.
+Chrome 확장 프로그램까지 업데이트되려면 Chrome이 `bside update`가 관리하는 폴더([설치](#설치) 3단계에서 고른 폴더)에서 확장 프로그램을 불러오고 있어야 합니다. 다른 곳에서 불러오고 있다면 `bside update`가 그 사실과 바꿔야 할 폴더를 알려 줍니다.
 
 ## 에디터에서
 

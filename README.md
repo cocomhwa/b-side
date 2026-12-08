@@ -37,41 +37,76 @@ Every place shows the same player at the same time, and one approval of the Chro
 
 ## Install
 
-B-Side has three parts. The Chrome extension is always needed; take the editor extension, the terminal program, or both.
+It takes a few minutes. You need **Chrome** and **Node.js 18 or newer**; `node --version` tells you whether you have it, and [nodejs.org](https://nodejs.org) has it if you do not. The commands below are for macOS and Linux.
 
-### The short way
+### 1. Get `bside`
 
-1. Download `bside-<version>.js` from the [Releases](https://github.com/cocomhwa/b-side/releases) page (it needs Node.js 18 or newer) and put it on your `PATH` as `bside`:
+```bash
+mkdir -p ~/.local/bin && curl -fsSL https://github.com/cocomhwa/b-side/releases/latest/download/bside.js -o ~/.local/bin/bside && chmod +x ~/.local/bin/bside
+```
 
-   ```bash
-   chmod +x bside-<version>.js && mv bside-<version>.js ~/.local/bin/bside
-   ```
+Then check that it runs:
 
-2. Let it fetch the rest:
+```bash
+bside --version
+```
 
-   ```bash
-   bside update --with-vscode
-   ```
+If the answer is "command not found", your shell does not look in `~/.local/bin` yet. Add it once, then open a new terminal:
 
-   This installs the VS Code extension (leave out `--with-vscode` if you only want the terminal) and puts the Chrome extension's files in a folder it prints.
+```bash
+echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
+```
 
-3. In Chrome, open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and pick that folder. In the file dialog on a Mac, Cmd+Shift+G lets you paste the path.
+(With bash, write `~/.bashrc` in place of `~/.zshrc`.)
 
-4. Open YouTube Music in Chrome (as a tab, or installed as an app from the address bar) and [approve the connection](#approve-the-connection-once).
+### 2. Let it install the rest
 
-### By hand
+```bash
+bside update --with-vscode
+```
 
-From the [Releases](https://github.com/cocomhwa/b-side/releases) page:
+This installs the VS Code extension and puts the Chrome extension's files in a folder, whose path it prints (normally `~/.config/b-side/chrome-extension`). For the terminal only, leave out `--with-vscode`.
 
-- `chrome-extension-<version>.zip`: unzip it and load the folder in Chrome as in step 3 above
-- `b-side-<version>.vsix`: `code --install-extension b-side-<version>.vsix`, or **Install from VSIX** in the Extensions view
-- `bside-<version>.js`: the terminal program, as in step 1 above
+If it cannot find VS Code: in VS Code, open the Command Palette and run **Shell Command: Install 'code' command in PATH**, then run the line above again.
 
-### Approve the connection (once)
+### 3. Add the extension to Chrome
 
-With YouTube Music open, B-Side shows a 4-digit code: in the editor's sidebar, or in the terminal when you run `bside`. If the Chrome extension's icon shows the same number, click **Allow** (in the terminal, press `y`).
+1. Type `chrome://extensions` in Chrome's address bar.
+2. Turn on **Developer mode**, at the top right.
+3. Click **Load unpacked**.
+4. Choose the folder from step 2. On a Mac, press Cmd+Shift+G in the file dialog and paste `~/.config/b-side/chrome-extension`.
+
+"B-Side Bridge" now appears in the list. This is done once; `bside update` keeps the folder current from then on.
+
+### 4. Open YouTube Music and allow the connection
+
+1. Open [music.youtube.com](https://music.youtube.com) in Chrome and sign in. (Installing it as an app from the address bar works too.) If it was already open, reload it once.
+2. Open the B-Side sidebar in VS Code, or run `bside` in a terminal. It shows a 4-digit code.
+3. If the Chrome extension's icon shows the same number, click **Allow** (in the terminal, press `y`).
 
 <img src="docs/pairing.png" alt="The approval screen with a 4-digit code" width="300">
+
+That is all. Play something in YouTube Music and it shows up in B-Side; to check from a terminal:
+
+```bash
+bside status
+```
+
+### If something does not work
+
+- **The sidebar keeps saying "Open YouTube Music"**: reload the YouTube Music window, and look at the status in the Chrome extension's popup (its icon in Chrome's toolbar).
+- **"Limited mode"**: reload the YouTube Music window. A window that was open before the extension was loaded cannot do everything.
+- **The port is in use**: set `bside.port` in VS Code (or `--port` for `bside`) and the port in the Chrome extension's popup to the same new number.
+
+### Without the terminal program
+
+Every part is also on the [Releases](https://github.com/cocomhwa/b-side/releases) page, to install by hand:
+
+- `chrome-extension-<version>.zip`: unzip it and load the folder in Chrome as in step 3
+- `b-side-<version>.vsix`: `code --install-extension b-side-<version>.vsix`, or **Install from VSIX** in the Extensions view
+- `bside-<version>.js`: the terminal program of that version (`bside.js` is always the latest)
+
+Installed this way, the parts are updated by hand too.
 
 ## Updating
 
@@ -81,7 +116,7 @@ bside update
 
 This brings all three parts to the latest release: the terminal program, the editor extension, and the Chrome extension's files. Open editor windows offer to reload, and the Chrome extension reloads itself (YouTube Music reloads with it, so playback stops for a moment; `--keep-playing` leaves that for later). `bside update --check` only tells you whether there is something newer.
 
-For this to reach the Chrome extension, Chrome has to load it from the folder `bside update` keeps current (the one from "The short way"). If you loaded it from somewhere else, `bside update` says so and shows the folder to switch to.
+For this to reach the Chrome extension, Chrome has to load it from the folder `bside update` keeps current (the one you chose in step 3 of [Install](#install)). If you loaded it from somewhere else, `bside update` says so and shows the folder to switch to.
 
 ## In the editor
 
