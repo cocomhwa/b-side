@@ -275,6 +275,45 @@ await step('mouse reports are read; releases, drags and other buttons are ignore
   assert.ok(!app.parseKeys('\x1b[<0;1;').some((key) => 'mouse' in key), 'a cut-off report is not a click');
 });
 
+await step('the older mouse report is read as a click, never as key presses', () => {
+  const x10 = (button, col, row) => '\x1b[M' + String.fromCharCode(button + 32, col + 32, row + 32);
+  assert.deepEqual(app.parseKeys(x10(0, 12, 5)), [{ mouse: 'press', row: 4, col: 11 }]);
+  assert.deepEqual(app.parseKeys(x10(3, 12, 5)), [], 'a release');
+  assert.deepEqual(app.parseKeys(x10(64, 3, 9) + x10(65, 3, 9)), [{ mouse: 'wheelUp', row: 8, col: 2 }, { mouse: 'wheelDown', row: 8, col: 2 }]);
+  assert.deepEqual(app.parseKeys(x10(2, 1, 1) + x10(32, 4, 4)), [], 'right button, drag');
+  // Button 0 is a space, and columns can be the letters n, p, q: none of them may act as keys.
+  for (const report of [x10(0, 78, 80), x10(0, 81, 1), x10(3, 78, 78)]) {
+    assert.ok(!app.parseKeys(report).some((key) => 'char' in key || 'name' in key), JSON.stringify(report));
+  }
+  assert.deepEqual(app.parseKeys('n' + x10(0, 1, 1) + 'p'), [{ char: 'n' }, { mouse: 'press', row: 0, col: 0 }, { char: 'p' }]);
+  assert.deepEqual(app.parseKeys('\x1b[M n'), [], 'a cut-off report is dropped whole');
+});
+
+await step('lists use the room there is: an opened playlist is not cut off while lines stay empty', () => {
+  // Few songs in the queue: the playlists get the rest of the screen.
+  assert.deepEqual(app.listHeights(24, false, false, 1, 7), { queue: 1, playlists: 8, results: 0 });
+  assert.deepEqual(app.listHeights(24, false, false, 0, 3), { queue: 1, playlists: 8, results: 0 });
+  // A long queue and few playlists: the queue gets the rest.
+  assert.deepEqual(app.listHeights(24, false, false, 40, 2), { queue: 7, playlists: 2, results: 0 });
+  // Both long: half each.
+  assert.deepEqual(app.listHeights(24, false, false, 40, 40), { queue: 4, playlists: 5, results: 0 });
+  for (const rows of [10, 16, 24, 40]) {
+    for (const [queue, lists] of [[0, 0], [1, 30], [30, 1], [30, 30], [3, 3]]) {
+      const heights = app.listHeights(rows, false, false, queue, lists);
+      assert.ok(heights.queue >= 1 && heights.playlists >= 2, `${rows} rows, ${queue}/${lists}: ${JSON.stringify(heights)}`);
+      assert.ok(heights.queue + heights.playlists <= Math.max(4, rows - 15), 'more lines than the screen has');
+    }
+  }
+  const shortQueue = model({
+    session: session('connected', { player: player({ queue: player().queue.slice(0, 3) }) }),
+    focus: 'playlists',
+    playlists: app.entriesFor([...library, { id: 'PL2', title: '집중 모드', subtitle: '곡 18개', thumbnail: null }], new Set(['LM', 'PL1']), new Map([['LM', songsOfPL1], ['PL1', songsOfPL1]]), english),
+  });
+  // Nine lines of playlists (two opened, with their songs and notes) fit a 26-line screen next to a one-song queue.
+  const text = app.render(shortQueue, { cols: 80, rows: 26, t: english, paint: plain }).join('\n');
+  for (const expected of ['▾ 좋아요 표시한 음악', '▾ 코딩할 때 듣는 로파이', 'Second Track', '▸ 집중 모드']) assert.ok(text.includes(expected), `cut off: ${expected}`);
+});
+
 // --------------------------------------------------------------- cover
 
 await step('the cover gets room beside the song when asked for and there is space', () => {

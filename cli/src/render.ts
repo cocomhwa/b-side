@@ -145,13 +145,29 @@ export function upcoming(player: PlayerState | null): QueueItem[] {
 }
 
 /** How many rows of each list are visible, given the screen height. */
-export function listHeights(rows: number, showingResults: boolean, hasFilters = false): { queue: number; playlists: number; results: number } {
+export function listHeights(
+  rows: number,
+  showingResults: boolean,
+  hasFilters = false,
+  queueCount = 1000,
+  playlistCount = 1000,
+): { queue: number; playlists: number; results: number } {
   // 9 lines of header and player above, 3 of notice and keys below, 2 list titles.
   const free = Math.max(4, rows - 9 - 3);
   if (showingResults) return { queue: 0, playlists: 0, results: Math.max(2, free - 1 - (hasFilters ? 1 : 0)) };
   const body = Math.max(4, free - 3); // two titles and the gap between the lists
-  const playlists = Math.max(2, Math.min(6, Math.floor(body / 3)));
-  return { queue: Math.max(2, body - playlists), playlists, results: 0 };
+  // A list is given what it has to show. When both fit, the playlists take
+  // whatever is left, so opening one shows its songs. When they do not, neither
+  // gets less than half unless it needs less.
+  const wantQueue = Math.max(1, queueCount);
+  const wantLists = Math.max(1, playlistCount);
+  const half = Math.floor(body / 2);
+  let queue: number;
+  if (wantQueue + wantLists <= body || wantQueue <= half) queue = wantQueue;
+  else if (wantLists <= body - half) queue = body - wantLists;
+  else queue = half;
+  queue = Math.max(1, Math.min(queue, body - 2));
+  return { queue, playlists: body - queue, results: 0 };
 }
 
 /** The first visible row, so that `cursor` stays on screen. */
@@ -366,7 +382,7 @@ export function layout(model: Model, options: RenderOptions): Layout {
 
     const showingResults = model.results !== null || model.searching;
     const hasFilters = showingResults && model.filters.length > 0;
-    const heights = listHeights(rows, showingResults, hasFilters);
+    const heights = listHeights(rows, showingResults, hasFilters, upcoming(player).length, model.playlists.length);
     // Narrow terminals show the title and length only.
     const wide = cols >= 60;
     const titleWidth = Math.max(8, wide ? cols - 38 : cols - 14);

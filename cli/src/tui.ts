@@ -62,6 +62,19 @@ export function parseKeys(data: string): Key[] {
       else if (button === 65) keys.push({ mouse: 'wheelDown', ...at });
       continue; // releases, other buttons and drags are ignored
     }
+    // The older mouse report: ESC [ M and then three characters (button, column, row, each plus 32).
+    // A terminal that does not know the newer form sends this; left alone, those
+    // three characters would be read as key presses.
+    if (rest.startsWith('\x1b[M')) {
+      if (rest.length < 6) break; // cut off: drop it rather than guess
+      const [button, col, row] = [3, 4, 5].map((index) => rest.charCodeAt(index) - 32);
+      rest = rest.slice(6);
+      const at = { row: row - 1, col: col - 1 };
+      if (at.row < 0 || at.col < 0) continue;
+      if (button & 64) keys.push({ mouse: button & 1 ? 'wheelDown' : 'wheelUp', ...at });
+      else if ((button & 3) === 0 && !(button & 32)) keys.push({ mouse: 'press', ...at });
+      continue; // releases, other buttons and drags are ignored
+    }
     if (rest[0] === '\x1b') {
       // An escape sequence we do not know is dropped whole; a lone Esc is a key.
       const unknown = /^\x1b(\[[0-9;?<=>]*[ -/]*[@-~]|O.|.)?/.exec(rest);
@@ -331,6 +344,12 @@ export async function runTui({ port, t, paint, mouse, art }: TuiOptions): Promis
     clampCursors();
   }
 
+  /** How many lines of the list in use are on screen: what Page Up and Page Down move by. */
+  function pageSize(): number {
+    const heights = listHeights(stdout.rows || 24, model.results !== null, model.filters.length > 0, upcoming(model.session.player).length, model.playlists.length);
+    return Math.max(1, heights[model.focus]);
+  }
+
   /** The playlist or result line the cursor is on (not for the queue). */
   function currentEntry(): Entry | undefined {
     if (model.focus === 'results') return model.results?.[model.cursor.results];
@@ -547,10 +566,10 @@ export async function runTui({ port, t, paint, mouse, art }: TuiOptions): Promis
         move(1);
         break;
       case 'pageup':
-        move(-listHeights(stdout.rows || 24, model.results !== null, model.filters.length > 0)[model.focus]);
+        move(-pageSize());
         break;
       case 'pagedown':
-        move(listHeights(stdout.rows || 24, model.results !== null, model.filters.length > 0)[model.focus]);
+        move(pageSize());
         break;
       case 'home':
         model.cursor[model.focus] = 0;
