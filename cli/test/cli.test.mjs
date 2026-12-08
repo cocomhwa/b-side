@@ -119,6 +119,8 @@ async function step(name, fn) {
     results.push(`FAIL  ${name}\n      ${error.message}`);
     process.exitCode = 1;
   }
+  // Printed as it happens, so that a hang shows which step it is in.
+  console.log(results.at(-1));
 }
 
 // ------------------------------------------------------------- commands
@@ -320,31 +322,58 @@ await step('bside serve keeps the connection open, and commands then answer thro
 
 // -------------------------------------------------- the full-screen player
 
-/** Runs `bside` with no arguments inside a pseudo-terminal, using the system's `script` tool. */
+/**
+ * Runs `bside` with no arguments inside a pseudo-terminal. Python's `pty`
+ * module opens it, which behaves the same on macOS and Linux. Each entry of
+ * `keys` is [condition, text, patience]: once the condition holds for what has
+ * been drawn so far (or the patience, 15 s by default, runs out), the text is typed.
+ */
+const PTY = `
+import os, pty, sys
+status = pty.spawn(sys.argv[1:])
+sys.exit(os.waitstatus_to_exitcode(status) if hasattr(os, "waitstatus_to_exitcode") else status >> 8)
+`;
+
 function inTerminal(keys, { dir, env = {} }) {
   return new Promise((resolve, reject) => {
     const quote = (text) => `'${text.replace(/'/g, `'\\''`)}'`;
     const command = `stty rows 30 cols 90; exec ${quote(process.execPath)} ${quote(program)}`;
-    const script = process.platform === 'darwin' ? `script -q /dev/null sh -c ${quote(command)}` : `script -qec ${quote(command)} /dev/null`;
-    // `script` wants a real pipe on its input, and Node hands children a socket: put `cat` in between.
-    const child = spawn('sh', ['-c', `command -v script >/dev/null || exit 127; cat | ${script}`], { env: { ...process.env, BSIDE_CONFIG_DIR: dir, LANG: 'en_US.UTF-8', LC_ALL: '', BSIDE_LANG: '', TERM: 'xterm-256color', ...env }, stdio: ['pipe', 'pipe', 'pipe'] });
-    let output = '';
-    child.stdout.on('data', (chunk) => (output += chunk));
-    child.on('error', reject);
-    child.on('close', (code) => {
-      if (code === 127) reject(Object.assign(new Error('no script tool'), { code: 'ENOENT' }));
-      else resolve({ code, output });
+    const child = spawn('python3', ['-c', PTY, 'sh', '-c', command], {
+      env: { ...process.env, BSIDE_CONFIG_DIR: dir, LANG: 'en_US.UTF-8', LC_ALL: '', BSIDE_LANG: '', TERM: 'xterm-256color', ...env },
+      stdio: ['pipe', 'pipe', 'pipe'],
+      detached: true, // its own process group, so everything in it can be stopped together
     });
+    let output = '';
+    let settled = false;
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(limit);
+      try {
+        process.kill(-child.pid, 'SIGKILL');
+      } catch {
+        /* already gone */
+      }
+      resolve(result);
+    };
+    child.stdout.on('data', (chunk) => (output += chunk));
+    child.stdin.on('error', () => undefined);
+    child.on('error', (error) => {
+      settled = true;
+      clearTimeout(limit);
+      reject(error);
+    });
+    child.on('close', (code) => finish({ code, output, timedOut: false }));
+    // Never wait forever: report what was drawn so far.
+    const limit = setTimeout(() => finish({ code: null, output, timedOut: true }), 60000);
     (async () => {
-      for (const [waitFor, key] of keys) {
-        for (let i = 0; i < 120 && !waitFor(output); i++) await sleep(50);
+      for (const [waitFor, key, patienceMs = 15000] of keys) {
+        const deadline = Date.now() + patienceMs;
+        while (!waitFor(output) && !settled && Date.now() < deadline) await sleep(50);
+        if (settled) return;
         child.stdin.write(key);
       }
-      // Once the player has left the alternate screen, close the input so `cat` ends too.
-      for (let i = 0; i < 100 && !output.includes('\x1b[?1049l'); i++) await sleep(50);
-      child.stdin.end();
     })();
-    setTimeout(() => child.kill('SIGKILL'), 20000);
   });
 }
 
@@ -361,14 +390,18 @@ await step('the full-screen player runs in a real terminal: draws, takes keys, a
         [(out) => visible(out).includes('Search:'), 'found\r'],
         [(out) => visible(out).includes('Found Song'), '\r'],
         [() => chrome.commands.some((c) => c.name === 'playVideo'), '\x1b'],
-        [() => true, 'q'],
+        // Wait until the lists are back: Esc and q typed together would read as Alt+q.
+        [(out) => visible(out).lastIndexOf('Up next') > visible(out).lastIndexOf('Search results'), 'q'],
       ],
       { dir },
     );
   } catch (error) {
-    if (error.code === 'ENOENT') return; // no `script` tool on this system
+    chrome.stop();
+    if (error.code === 'ENOENT') return; // no python3 on this system
     throw error;
   }
+  chrome.stop();
+  assert.equal(run.timedOut, false, `the player did not exit; last screen:\n${visible(run.output).slice(-600)}`);
   const text = visible(run.output);
   assert.ok(run.output.includes('\x1b[?1049h'), 'did not switch to the alternate screen');
   assert.ok(run.output.includes('\x1b[?1049l') && run.output.includes('\x1b[?25h'), 'did not restore the screen and cursor on exit');
@@ -378,7 +411,6 @@ await step('the full-screen player runs in a real terminal: draws, takes keys, a
   assert.deepEqual(chrome.commands.find((c) => c.name === 'next'), { name: 'next', args: null });
   assert.deepEqual(chrome.commands.find((c) => c.name === 'search'), { name: 'search', args: { query: 'found' } });
   assert.deepEqual(chrome.commands.find((c) => c.name === 'playVideo'), { name: 'playVideo', args: { videoId: 'srch_1' } });
-  chrome.stop();
 });
 
 await step('in the full-screen player, approval needs an explicit y; other keys do not approve', async () => {
@@ -389,7 +421,7 @@ await step('in the full-screen player, approval needs an explicit y; other keys 
     run = await inTerminal(
       [
         [(out) => visible(out).includes('y allow'), ' \rjx'], // space, enter and other keys: nothing happens
-        [() => false, 'n'], // waits its full time, during which nothing may be approved
+        [() => false, 'n', 3000], // waits three seconds, during which nothing may be approved
         [() => stranger.messages.some((m) => m.type === 'denied'), 'q'],
       ],
       { dir },
@@ -416,5 +448,4 @@ await step('in the full-screen player, approval needs an explicit y; other keys 
   welcome.stop();
 });
 
-console.log(results.join('\n'));
 setTimeout(() => process.exit(process.exitCode ?? 0), 100);

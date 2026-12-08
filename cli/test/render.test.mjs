@@ -179,6 +179,7 @@ await step('keys are parsed: arrows, escape, Korean text, and unknown sequences 
   assert.deepEqual(app.parseKeys('로파이'), [{ char: '로' }, { char: '파' }, { char: '이' }]);
   assert.deepEqual(app.parseKeys('\x1b[200~q\x1b[201~'), [{ char: 'q' }], 'bracketed-paste markers must not turn into keys');
   assert.deepEqual(app.parseKeys('\x1b[1;5C'), []);
+  assert.deepEqual(app.parseKeys('\x1bq'), [], 'Alt+q is not q');
   assert.deepEqual(app.parseKeys('\x00\x01\x02'), []);
   assert.deepEqual(app.parseKeys('a\x9b31mb\x85'), [{ char: 'a' }, { char: '3' }, { char: '1' }, { char: 'm' }, { char: 'b' }], 'control characters in a paste must not be kept');
 });
