@@ -2,7 +2,7 @@
   "name": "b-side",
   "displayName": "B-Side",
   "description": "%description%",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "publisher": "cocomhwa",
   "private": true,
   "license": "GPL-3.0-only",

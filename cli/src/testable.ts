@@ -7,5 +7,5 @@ export { translate } from '../../core/i18n';
 export { actionAt, entriesFor, layout, listHeights, render, scrollStart } from './render';
 export { clip, fit, paint, parseTime, stripAnsi, truncate, width } from './text';
 export { parseKeys } from './tui';
-export { checkUrl, compareVersions, parseBundle, parseChecksums, update, UpdateError } from './update';
+export { checkUrl, chromeFollowUp, compareVersions, parseBundle, parseChecksums, update, UpdateError } from './update';
 export { artMode, isArtUrl, itermImage, looksLikeImage } from './art';

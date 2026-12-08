@@ -153,10 +153,14 @@ await step('--check only reports', async () => {
   await w.run({ check: true });
   assert.deepEqual(w.requests, [API]);
   assert.deepEqual(w.files(), untouched);
-  assert.match(w.output.join('\n'), /B-Side 1\.2\.0 is available \(this is 1\.0\.0\)/);
+  assert.equal(w.output.join('\n'), 'B-Side 1.2.0 is available. Older here: bside 1.0.0, VS Code extension 1.0.0 (code), Chrome extension 1.0.0. Run: bside update');
   const same = world({ latest: '1.0.0' });
   await same.run({ check: true });
   assert.match(same.output.join('\n'), /up to date/);
+  // Only the editor extension is behind: the message says so, not that this program is old.
+  const editorOnly = world({ latest: '1.2.0', current: '1.2.0', chrome: '1.2.0', editors: { code: '1.1.0', cursor: null } });
+  await editorOnly.run({ check: true });
+  assert.equal(editorOnly.output.join('\n'), 'B-Side 1.2.0 is available. Older here: VS Code extension 1.1.0 (code). Run: bside update');
 });
 
 await step('a file that does not match its checksum stops everything', async () => {
@@ -242,6 +246,26 @@ await step('running from a source checkout never replaces the program', async ()
   const result = await w.run();
   assert.ok(!result.installed.includes('bside'));
   assert.ok(!w.requests.some((url) => url.includes('bside-1.2.0.js')));
+});
+
+await step('the running Chrome extension is asked to reload only when its files just changed', () => {
+  const base = { connected: true, bridgeVersion: '1.0.0', latest: '1.2.0', chromeChanged: true, keepPlaying: false };
+  assert.equal(app.chromeFollowUp(base), 'reload');
+  assert.equal(app.chromeFollowUp({ ...base, keepPlaying: true }), 'reload-later');
+  assert.equal(app.chromeFollowUp({ ...base, connected: false }), 'how-to-load');
+  assert.equal(app.chromeFollowUp({ ...base, bridgeVersion: '1.2.0' }), 'nothing', 'it already runs the new version');
+  // Nothing changed in this run: playback must be left alone, whatever version is running.
+  assert.equal(app.chromeFollowUp({ ...base, chromeChanged: false }), 'running-old');
+  assert.equal(app.chromeFollowUp({ ...base, chromeChanged: false, bridgeVersion: null }), 'nothing', 'the version is unknown');
+  assert.equal(app.chromeFollowUp({ ...base, chromeChanged: false, connected: false }), 'nothing');
+  for (const connected of [true, false]) {
+    for (const bridgeVersion of [null, '1.0.0', '1.2.0']) {
+      for (const keepPlaying of [true, false]) {
+        assert.notEqual(app.chromeFollowUp({ connected, bridgeVersion, latest: '1.2.0', chromeChanged: false, keepPlaying }), 'reload');
+        assert.notEqual(app.chromeFollowUp({ connected, bridgeVersion, latest: '1.2.0', chromeChanged: true, keepPlaying: true }), 'reload');
+      }
+    }
+  }
 });
 
 await step('the checksum list is read strictly', () => {

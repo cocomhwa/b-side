@@ -12,7 +12,7 @@ import { Link } from '../../core/link';
 import { Session } from '../../core/protocol';
 import { configDir } from '../../core/token';
 import { createLink } from './client';
-import { HttpAnswer, update, UpdateDeps, UpdateError } from './update';
+import { chromeFollowUp, HttpAnswer, update, UpdateDeps, UpdateError } from './update';
 
 /** The folder Chrome should load the extension from; `bside update` keeps it current. */
 export function chromeExtensionDir(): string {
@@ -140,23 +140,28 @@ export async function runUpdate(version: string, port: number, t: Translate, out
     }
 
     const dir = deps.chromeDir;
-    if (connected && link.session.bridgeVersion === result.latest) {
-      // Chrome already runs this version.
-    } else if (flags.keepPlaying) {
-      out(t('The Chrome extension will use the new files once you reload it on chrome://extensions.'));
-    } else if (connected) {
+    const howToLoad = () => {
+      out(t('To load it from the folder bside update keeps current: on chrome://extensions remove B-Side Bridge if it is there, turn on Developer mode, choose "Load unpacked", and pick this folder (in the file dialog, Cmd+Shift+G lets you paste it):'));
+      out(`  ${dir}`);
+    };
+    const next = chromeFollowUp({ connected, bridgeVersion: link.session.bridgeVersion, latest: result.latest, chromeChanged: result.chromeChanged, keepPlaying: flags.keepPlaying });
+    if (next === 'reload') {
       out(t('Reloading the Chrome extension (YouTube Music reloads too, so playback stops for a moment)…'));
       link.reloadBridge();
-      const reloaded = await waitForSession(link, (session) => session.bridgeVersion === result.latest, 15000);
-      if (reloaded) {
+      if (await waitForSession(link, (session) => session.bridgeVersion === result.latest, 15000)) {
         out(t('Chrome extension: now running {0}.', result.latest));
       } else {
-        out(t('Chrome is not loading the extension from the folder that bside update keeps current. Do this once: on chrome://extensions remove B-Side Bridge, choose "Load unpacked", and pick this folder (in the file dialog, Cmd+Shift+G lets you paste it):'));
-        out(`  ${dir}`);
+        out(t('The Chrome extension did not come back with the new version. Chrome may be loading it from another folder.'));
+        howToLoad();
       }
-    } else {
-      out(t('When YouTube Music is open in Chrome, the extension loads the new files the next time it is reloaded. If the extension is not in Chrome yet: on chrome://extensions turn on Developer mode, choose "Load unpacked", and pick this folder (in the file dialog, Cmd+Shift+G lets you paste it):'));
-      out(`  ${dir}`);
+    } else if (next === 'reload-later') {
+      out(t('The Chrome extension will use the new files once you reload it on chrome://extensions.'));
+    } else if (next === 'how-to-load') {
+      out(t('The Chrome extension files are in place. It uses them the next time it is reloaded.'));
+      howToLoad();
+    } else if (next === 'running-old') {
+      out(t('The Chrome extension that is running is {0}, older than its files ({1}). Reload it on chrome://extensions.', link.session.bridgeVersion ?? '?', result.latest));
+      howToLoad();
     }
     return 0;
   } catch (error) {

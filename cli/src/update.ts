@@ -274,8 +274,14 @@ export async function update(deps: UpdateDeps, options: UpdateOptions): Promise<
   const editorsToUpdate = editors.filter((editor) => (editor.installed === null ? options.withVscode : compareVersions(latest, editor.installed) > 0));
 
   if (options.check) {
-    const behind = compareVersions(latest, deps.currentVersion) > 0 || editorsToUpdate.length > 0 || (chromeVersion !== null && needsChrome);
-    out(behind ? t('B-Side {0} is available (this is {1}). Run: bside update', latest, deps.currentVersion) : t('B-Side is up to date ({0}).', deps.currentVersion));
+    // Say which parts are behind, with the version each one has here.
+    const behind: string[] = [];
+    if (compareVersions(latest, deps.currentVersion) > 0) behind.push(`bside ${deps.currentVersion}`);
+    for (const editor of editors) {
+      if (editor.installed !== null && compareVersions(latest, editor.installed) > 0) behind.push(t('VS Code extension {0} ({1})', editor.installed, editor.command));
+    }
+    if (chromeVersion !== null && needsChrome) behind.push(t('Chrome extension {0}', chromeVersion));
+    out(behind.length > 0 ? t('B-Side {0} is available. Older here: {1}. Run: bside update', latest, behind.join(', ')) : t('B-Side is up to date ({0}).', latest));
     return result;
   }
   if (!needsSelf && !needsChrome && editorsToUpdate.length === 0) {
@@ -351,4 +357,34 @@ export async function update(deps: UpdateDeps, options: UpdateOptions): Promise<
     out(t('The VS Code extension is not installed. To install it too: bside update --with-vscode'));
   }
   return result;
+}
+
+// ------------------------------------------------------------ after the update
+
+/** What to do about the Chrome extension that is running, once the files are in place. */
+export type ChromeFollowUp =
+  /** It already runs the latest version, or nothing can be said: do nothing. */
+  | 'nothing'
+  /** Its files just changed and it is connected: ask it to reload itself. */
+  | 'reload'
+  /** Its files just changed but playback was to be left alone: it has to be reloaded later. */
+  | 'reload-later'
+  /** Its files just changed and it is not connected: explain how to load or reload it. */
+  | 'how-to-load'
+  /** Nothing changed now, but the one running is older than its files: it needs reloading, or Chrome loads it from elsewhere. */
+  | 'running-old';
+
+/**
+ * Decides that. The running extension is only asked to reload itself when its
+ * files changed in this run: reloading also reloads YouTube Music, so it must
+ * not happen on every `bside update`.
+ */
+export function chromeFollowUp(state: { connected: boolean; bridgeVersion: string | null; latest: string; chromeChanged: boolean; keepPlaying: boolean }): ChromeFollowUp {
+  if (state.connected && state.bridgeVersion === state.latest) return 'nothing';
+  if (state.chromeChanged) {
+    if (state.keepPlaying) return 'reload-later';
+    return state.connected ? 'reload' : 'how-to-load';
+  }
+  // An older B-Side in between does not pass the version on (null): then nothing is known.
+  return state.connected && state.bridgeVersion !== null ? 'running-old' : 'nothing';
 }

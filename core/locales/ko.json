@@ -168,7 +168,6 @@
   "Too many redirects.": "주소 이동이 너무 많습니다.",
   "Could not read the list of releases from GitHub.": "GitHub에서 릴리스 목록을 읽지 못했습니다.",
   "The Chrome extension in this release could not be read.": "이 릴리스의 Chrome 확장 프로그램을 읽지 못했습니다.",
-  "B-Side {0} is available (this is {1}). Run: bside update": "B-Side {0}을 쓸 수 있습니다 (현재 {1}). 실행: bside update",
   "B-Side is up to date ({0}).": "B-Side가 최신 버전입니다 ({0}).",
   "Release {0} has no checksum list, so it cannot be verified. Install it by hand from the release page.": "릴리스 {0}에는 체크섬 목록이 없어서 검증할 수 없습니다. 릴리스 페이지에서 직접 설치해 주세요.",
   "Downloading B-Side {0}…": "B-Side {0}을 내려받는 중…",
@@ -185,8 +184,6 @@
   "The Chrome extension will use the new files once you reload it on chrome://extensions.": "chrome://extensions에서 확장 프로그램을 새로고침하면 새 파일이 적용됩니다.",
   "Reloading the Chrome extension (YouTube Music reloads too, so playback stops for a moment)…": "Chrome 확장 프로그램을 다시 불러오는 중입니다 (YouTube Music도 새로고침되어 재생이 잠깐 멈춥니다)…",
   "Chrome extension: now running {0}.": "Chrome 확장 프로그램: 이제 {0}으로 실행 중입니다.",
-  "Chrome is not loading the extension from the folder that bside update keeps current. Do this once: on chrome://extensions remove B-Side Bridge, choose \"Load unpacked\", and pick this folder (in the file dialog, Cmd+Shift+G lets you paste it):": "Chrome이 bside update가 관리하는 폴더에서 확장 프로그램을 불러오고 있지 않습니다. 한 번만 해주세요: chrome://extensions에서 B-Side Bridge를 제거하고 \"압축해제된 확장 프로그램을 로드합니다\"를 눌러 아래 폴더를 선택합니다 (파일 선택 창에서 Cmd+Shift+G를 누르면 경로를 붙여넣을 수 있습니다):",
-  "When YouTube Music is open in Chrome, the extension loads the new files the next time it is reloaded. If the extension is not in Chrome yet: on chrome://extensions turn on Developer mode, choose \"Load unpacked\", and pick this folder (in the file dialog, Cmd+Shift+G lets you paste it):": "Chrome에서 YouTube Music이 열려 있으면 확장 프로그램을 다음에 새로고침할 때 새 파일이 적용됩니다. 확장 프로그램을 아직 Chrome에 넣지 않았다면: chrome://extensions에서 개발자 모드를 켜고 \"압축해제된 확장 프로그램을 로드합니다\"를 눌러 아래 폴더를 선택합니다 (파일 선택 창에서 Cmd+Shift+G를 누르면 경로를 붙여넣을 수 있습니다):",
   "The update failed: {0}": "업데이트에 실패했습니다: {0}",
   "Reload window": "창 다시 불러오기",
   "B-Side {0} was installed. Reload this window to start using it.": "B-Side {0}이 설치되었습니다. 이 창을 다시 불러오면 적용됩니다.",
@@ -194,5 +191,12 @@
   "Full-screen player: show the cover picture (on by default in iTerm2)": "전체 화면 플레이어: 앨범 자켓 표시 (iTerm2에서는 기본으로 켜짐)",
   "shuffle": "셔플",
   "mouse": "마우스",
-  "click a song, a playlist, a control or the progress bar; the wheel scrolls a list": "곡, 재생목록, 조작 버튼, 진행 막대를 클릭. 휠로 목록 이동"
+  "click a song, a playlist, a control or the progress bar; the wheel scrolls a list": "곡, 재생목록, 조작 버튼, 진행 막대를 클릭. 휠로 목록 이동",
+  "VS Code extension {0} ({1})": "VS Code 익스텐션 {0} ({1})",
+  "Chrome extension {0}": "Chrome 확장 프로그램 {0}",
+  "B-Side {0} is available. Older here: {1}. Run: bside update": "B-Side {0}을 쓸 수 있습니다. 이 컴퓨터에서 예전 버전인 것: {1}. 실행: bside update",
+  "To load it from the folder bside update keeps current: on chrome://extensions remove B-Side Bridge if it is there, turn on Developer mode, choose \"Load unpacked\", and pick this folder (in the file dialog, Cmd+Shift+G lets you paste it):": "bside update가 관리하는 폴더에서 불러오게 하려면: chrome://extensions에서 B-Side Bridge가 있으면 제거하고, 개발자 모드를 켠 뒤 \"압축해제된 확장 프로그램을 로드합니다\"를 눌러 아래 폴더를 선택합니다 (파일 선택 창에서 Cmd+Shift+G를 누르면 경로를 붙여넣을 수 있습니다):",
+  "The Chrome extension did not come back with the new version. Chrome may be loading it from another folder.": "Chrome 확장 프로그램이 새 버전으로 다시 연결되지 않았습니다. Chrome이 다른 폴더에서 확장 프로그램을 불러오고 있을 수 있습니다.",
+  "The Chrome extension files are in place. It uses them the next time it is reloaded.": "Chrome 확장 프로그램 파일을 준비했습니다. 확장 프로그램을 다음에 다시 불러올 때 적용됩니다.",
+  "The Chrome extension that is running is {0}, older than its files ({1}). Reload it on chrome://extensions.": "실행 중인 Chrome 확장 프로그램은 {0}으로, 준비된 파일({1})보다 예전 버전입니다. chrome://extensions에서 새로고침해 주세요."
 }
