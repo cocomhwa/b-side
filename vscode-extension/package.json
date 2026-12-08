@@ -1,8 +1,8 @@
 {
   "name": "b-side",
   "displayName": "B-Side",
-  "description": "YouTube Music in your sidebar: a remote for YouTube Music running in Chrome (unofficial).",
-  "version": "0.1.0",
+  "description": "%description%",
+  "version": "0.2.0",
   "publisher": "cocomhwa",
   "private": true,
   "license": "GPL-3.0-only",
@@ -28,6 +28,7 @@
     "Other"
   ],
   "main": "./dist/extension.js",
+  "l10n": "./l10n",
   "activationEvents": [
     "onStartupFinished"
   ],
@@ -46,107 +47,107 @@
         {
           "type": "webview",
           "id": "bside.player",
-          "name": "플레이어"
+          "name": "%view.player%"
         }
       ]
     },
     "commands": [
       {
         "command": "bside.playPause",
-        "title": "재생/일시정지",
+        "title": "%command.playPause%",
         "category": "B-Side"
       },
       {
         "command": "bside.next",
-        "title": "다음 곡",
+        "title": "%command.next%",
         "category": "B-Side"
       },
       {
         "command": "bside.previous",
-        "title": "이전 곡",
+        "title": "%command.previous%",
         "category": "B-Side"
       },
       {
         "command": "bside.toggleLike",
-        "title": "좋아요 전환",
+        "title": "%command.toggleLike%",
         "category": "B-Side"
       },
       {
         "command": "bside.volumeUp",
-        "title": "볼륨 올리기",
+        "title": "%command.volumeUp%",
         "category": "B-Side"
       },
       {
         "command": "bside.volumeDown",
-        "title": "볼륨 내리기",
+        "title": "%command.volumeDown%",
         "category": "B-Side"
       },
       {
         "command": "bside.toggleMute",
-        "title": "음소거 전환",
+        "title": "%command.toggleMute%",
         "category": "B-Side"
       },
       {
         "command": "bside.shuffle",
-        "title": "큐 셔플",
+        "title": "%command.shuffle%",
         "category": "B-Side"
       },
       {
         "command": "bside.cycleRepeat",
-        "title": "반복 모드 전환",
+        "title": "%command.cycleRepeat%",
         "category": "B-Side"
       },
       {
         "command": "bside.search",
-        "title": "노래 검색",
+        "title": "%command.search%",
         "category": "B-Side",
         "icon": "$(search)"
       },
       {
         "command": "bside.refresh",
-        "title": "새로고침",
+        "title": "%command.refresh%",
         "category": "B-Side",
         "icon": "$(refresh)"
       },
       {
         "command": "bside.openApp",
-        "title": "YouTube Music 앱 열기",
+        "title": "%command.openApp%",
         "category": "B-Side"
       },
       {
         "command": "bside.copyLink",
-        "title": "현재 곡 링크 복사",
+        "title": "%command.copyLink%",
         "category": "B-Side"
       },
       {
         "command": "bside.resetPairing",
-        "title": "Chrome 확장 프로그램 연결 초기화",
+        "title": "%command.resetPairing%",
         "category": "B-Side"
       },
       {
         "command": "bside.showLog",
-        "title": "로그 보기",
+        "title": "%command.showLog%",
         "category": "B-Side"
       },
       {
         "command": "bside.ctx.play",
-        "title": "지금 재생"
+        "title": "%command.ctx.play%"
       },
       {
         "command": "bside.ctx.playNext",
-        "title": "다음에 재생"
+        "title": "%command.ctx.playNext%"
       },
       {
         "command": "bside.ctx.addToQueue",
-        "title": "큐 맨 뒤에 추가"
+        "title": "%command.ctx.addToQueue%"
       },
       {
         "command": "bside.ctx.removeFromQueue",
-        "title": "큐에서 삭제"
+        "title": "%command.ctx.removeFromQueue%"
       },
       {
         "command": "bside.ctx.copyLink",
-        "title": "링크 복사"
+        "title": "%command.ctx.copyLink%"
       }
     ],
     "menus": {
@@ -240,19 +241,19 @@
           "default": 47821,
           "minimum": 1024,
           "maximum": 65535,
-          "description": "Chrome 확장 프로그램과 통신하는 로컬 포트입니다. 바꾸면 Chrome 확장 프로그램 팝업에서도 같은 값으로 맞춰야 합니다."
+          "description": "%config.port%"
         },
         "bside.statusBar": {
           "type": "boolean",
           "default": true,
-          "description": "하단 상태바에 현재 곡과 재생 버튼을 표시합니다."
+          "description": "%config.statusBar%"
         },
         "bside.queuePreviewCount": {
           "type": "number",
           "default": 5,
           "minimum": 1,
           "maximum": 50,
-          "description": "'다음 곡' 목록에서 '더 보기'를 누르기 전에 보여줄 곡 수입니다."
+          "description": "%config.queuePreviewCount%"
         }
       }
     }
@@ -262,7 +263,7 @@
     "watch": "node esbuild.mjs --watch",
     "typecheck": "tsc --noEmit",
     "pretest": "npm run build",
-    "test": "node test/hub.test.mjs && node test/activate.test.mjs && node ../tools/test-inject.mjs",
+    "test": "node test/hub.test.mjs && node test/activate.test.mjs && node test/i18n.test.mjs && node ../tools/test-inject.mjs",
     "package": "npm run build && vsce package --no-dependencies"
   },
   "dependencies": {

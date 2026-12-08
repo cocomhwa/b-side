@@ -7,7 +7,9 @@
 
 > 이 프로젝트는 Google 또는 YouTube와 관련이 없는 개인 프로젝트입니다. YouTube Music은 Google LLC의 상표입니다.
 
-<img src="docs/screenshot.png" alt="VS Code 사이드바에 표시된 플레이어, 다음 곡, 재생목록" width="300">
+<img src="docs/screenshot.ko.png" alt="VS Code 사이드바에 표시된 플레이어, 다음 곡, 재생목록" width="300">
+
+화면은 VS Code의 표시 언어를 따라 한국어 또는 영어로 나옵니다. Chrome 확장 프로그램의 팝업은 Chrome의 언어를 따릅니다.
 
 ## 기능
 
@@ -61,7 +63,7 @@ code --install-extension b-side-<버전>.vsix
 
 YouTube Music을 연 상태에서 VS Code 사이드바의 B-Side 아이콘을 누르면 4자리 코드가 보입니다. Chrome의 확장 프로그램 아이콘에 같은 숫자가 표시되어 있으면 **허용**을 누릅니다.
 
-<img src="docs/screenshot-pairing.png" alt="연결 승인 화면" width="300">
+<img src="docs/screenshot-pairing.ko.png" alt="연결 승인 화면" width="300">
 
 ## 보안
 

@@ -43,7 +43,10 @@ interface Relay {
 }
 
 const MAX_PAYLOAD = 8 * 1024 * 1024;
-const NOT_CONNECTED = 'YouTube Music에 연결되어 있지 않습니다.';
+// Errors below the UI are short codes; the extension and the sidebar turn them
+// into text in the user's language.
+const NOT_CONNECTED = 'not_connected';
+const TIMEOUT = 'timeout';
 
 export class Link extends EventEmitter {
   private current: Session = { ...EMPTY_SESSION };
@@ -103,7 +106,7 @@ export class Link extends EventEmitter {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
-        reject(new Error('YouTube Music이 응답하지 않습니다.'));
+        reject(new Error(TIMEOUT));
       }, this.options.commandTimeoutMs ?? 15000);
       this.pending.set(id, { resolve, reject, timer });
       target.send(JSON.stringify({ type: 'cmd', id, name, args: args ?? null }));
@@ -147,7 +150,8 @@ export class Link extends EventEmitter {
       if (error.code === 'EADDRINUSE') {
         void this.tryController();
       } else {
-        this.update({ link: 'error', error: `포트 ${port}을 열 수 없습니다: ${error.message}`, player: null, pairingCode: null });
+        this.log(`cannot listen on 127.0.0.1:${port}: ${error.message}`);
+        this.update({ link: 'error', error: 'port_unavailable', player: null, pairingCode: null });
         this.restartLater(5000);
       }
     });
@@ -359,7 +363,7 @@ export class Link extends EventEmitter {
     const relayId = ++this.seq;
     const timer = setTimeout(() => {
       this.relays.delete(relayId);
-      sendTo(ws, { type: 'result', id, ok: false, error: 'YouTube Music이 응답하지 않습니다.' });
+      sendTo(ws, { type: 'result', id, ok: false, error: TIMEOUT });
     }, this.options.commandTimeoutMs ?? 15000);
     this.relays.set(relayId, { controller: ws, id, timer });
     this.bridge.send(JSON.stringify({ type: 'cmd', id: relayId, name: String(message.name), args: message.args ?? null }));
@@ -430,7 +434,7 @@ export class Link extends EventEmitter {
           link: 'error',
           pairingCode: null,
           player: null,
-          error: `포트 ${port}을 다른 프로그램이 사용 중입니다. 설정에서 bside.port를 바꾸고 Chrome 확장 프로그램 팝업에서도 같은 값으로 맞춰 주세요.`,
+          error: 'port_in_use',
         });
       }
       this.restartLater(this.failures >= 3 ? 5000 : 300 + Math.random() * 500);
@@ -467,7 +471,7 @@ export class Link extends EventEmitter {
     this.pending.delete(id);
     clearTimeout(entry.timer);
     if (message.ok) entry.resolve(message.data ?? null);
-    else entry.reject(new Error(typeof message.error === 'string' ? message.error.slice(0, 300) : '명령을 실행하지 못했습니다.'));
+    else entry.reject(new Error(errorCode(message.error)));
   }
 
   private failAll(error: Error): void {
@@ -492,6 +496,11 @@ function parse(raw: RawData): Record<string, unknown> | null {
   } catch {
     return null;
   }
+}
+
+/** Only short lowercase codes are let through; anything else becomes a generic failure. */
+function errorCode(value: unknown): string {
+  return typeof value === 'string' && /^[a-z][a-z_]{0,40}$/.test(value) ? value : 'command_failed';
 }
 
 function sendTo(ws: WebSocket, message: unknown): void {
@@ -586,6 +595,6 @@ function normalizeSession(input: unknown): Session {
     link: (['starting', 'waiting', 'pairing', 'connected', 'error'].includes(link) ? link : 'starting') as Session['link'],
     pairingCode: /^\d{4}$/.test(str(s.pairingCode, 8)) ? str(s.pairingCode, 8) : null,
     player: normalizePlayer(s.player),
-    error: str(s.error) || null,
+    error: s.error ? errorCode(s.error) : null,
   };
 }

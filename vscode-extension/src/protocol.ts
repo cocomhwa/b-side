@@ -74,6 +74,7 @@ export interface Session {
   link: LinkStatus;
   pairingCode: string | null;
   player: PlayerState | null;
+  /** A short code such as `port_in_use`; the UI turns it into text. */
   error: string | null;
 }
 

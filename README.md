@@ -9,7 +9,7 @@ Chrome plays the music; VS Code is the remote.
 
 <img src="docs/screenshot.png" alt="The player, up-next list and playlists in the VS Code sidebar" width="300">
 
-The interface is currently in Korean.
+The interface follows VS Code's display language: English, or Korean when VS Code is set to Korean. The Chrome extension's popup follows Chrome's language in the same way.
 
 ## Features
 
@@ -61,7 +61,7 @@ Or, in the Extensions view, choose `…` → **Install from VSIX**.
 
 ### 4. Approve the connection (once)
 
-With YouTube Music open, click the B-Side icon in the VS Code activity bar. A 4-digit code appears. If the Chrome extension icon shows the same number, click **허용** (Allow).
+With YouTube Music open, click the B-Side icon in the VS Code activity bar. A 4-digit code appears. If the Chrome extension icon shows the same number, click **Allow**.
 
 <img src="docs/screenshot-pairing.png" alt="The connection approval screen" width="300">
 
@@ -78,7 +78,7 @@ With YouTube Music open, click the B-Side icon in the VS Code activity bar. A 4-
 - B-Side does not use an official YouTube Music API; it relies on the internals of the web page. When YouTube Music changes, some features may stop working until `chrome-extension/inject.js` is updated.
 - If the page internals cannot be reached, B-Side falls back to a limited mode where only play / pause / skip / volume work. Reloading the YouTube Music window usually fixes it.
 - Reordering the queue by dragging is not supported yet.
-- Developed on macOS. The "앱 열기" (Open app) button finds and opens the Chrome web app directly only on macOS; on other systems it opens the default browser.
+- Developed on macOS. The "Open app" button finds and opens the Chrome web app directly only on macOS; on other systems it opens the default browser.
 
 ## Development
 

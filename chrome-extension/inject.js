@@ -370,7 +370,7 @@
 
   function serviceRequest(endpoint) {
     const app = document.querySelector('ytmusic-app');
-    if (!app) throw new Error('YouTube Music 화면을 찾지 못했습니다.');
+    if (!app) throw new Error('app_not_found');
     const returnValue = [];
     app.dispatchEvent(
       new CustomEvent('yt-action', {
@@ -435,13 +435,13 @@
     const button =
       document.querySelector(`ytmusic-player-bar #button-shape-${id} button`) ||
       document.querySelector(`ytmusic-player-bar ytmusic-like-button-renderer .${id}`);
-    if (!button) throw new Error('좋아요 버튼을 찾지 못했습니다.');
+    if (!button) throw new Error('like_unavailable');
     button.click();
   }
 
   function setVolume(api, store, value) {
     const volume = Math.max(0, Math.min(100, Math.round(Number(value))));
-    if (Number.isNaN(volume)) throw new Error('잘못된 볼륨 값입니다.');
+    if (Number.isNaN(volume)) throw new Error('invalid_volume');
     api.setVolume(volume);
     if (store) safe(() => store.dispatch({ type: 'SET_VOLUME', payload: volume }));
     if (volume > 0 && safe(() => api.isMuted(), false)) setMuted(api, store, false);
@@ -463,13 +463,13 @@
   }
 
   async function queueAdd(store, target, where) {
-    if (!store) throw new Error('큐 편집을 사용할 수 없습니다. YouTube Music 창을 새로고침해 주세요.');
+    if (!store) throw new Error('queue_edit_unavailable');
     const returnValue = serviceRequest({ queueAddEndpoint: { queueTarget: target } });
     const promise = safe(() => returnValue[0].ajaxPromise);
-    if (!promise) throw new Error('큐에 추가하지 못했습니다.');
+    if (!promise) throw new Error('queue_add_failed');
     const response = await promise;
     const items = safe(() => response.data.queueDatas.map((data) => data.content), []) || [];
-    if (items.length === 0) throw new Error('추가할 곡을 찾지 못했습니다.');
+    if (items.length === 0) throw new Error('queue_add_failed');
     const state = store.getState();
     const queueItems = safe(() => state.queue.items, []) || [];
     let index = queueItems.length;
@@ -509,7 +509,7 @@
   // the browser's own session. The session cookie never leaves this page.
   async function innertube(path, body) {
     const context = ytConfig('INNERTUBE_CONTEXT');
-    if (!context) throw new Error('YouTube Music 설정을 읽지 못했습니다.');
+    if (!context) throw new Error('config_unavailable');
     const headers = {
       'Content-Type': 'application/json',
       'X-Origin': location.origin,
@@ -532,7 +532,7 @@
       headers,
       body: JSON.stringify({ context, ...body }),
     });
-    if (!response.ok) throw new Error(`YouTube Music 요청 실패 (${response.status})`);
+    if (!response.ok) throw new Error('request_failed');
     return response.json();
   }
 
@@ -622,7 +622,7 @@
     const api = findPlayerApi();
     const store = findStore();
     const needsPlayer = () => {
-      if (!api) throw new Error('플레이어가 아직 준비되지 않았습니다.');
+      if (!api) throw new Error('player_not_ready');
       return api;
     };
 
@@ -645,7 +645,7 @@
         return null;
       case 'seek': {
         const seconds = Number(a.positionSec);
-        if (!Number.isFinite(seconds) || seconds < 0) throw new Error('잘못된 위치입니다.');
+        if (!Number.isFinite(seconds) || seconds < 0) throw new Error('invalid_position');
         needsPlayer().seekTo(seconds, true);
         return null;
       }
@@ -673,7 +673,7 @@
           store.dispatch({ type: 'SET_REPEAT', payload: next });
         } else {
           const button = document.querySelector('ytmusic-player-bar .repeat');
-          if (!button) throw new Error('반복 버튼을 찾지 못했습니다.');
+          if (!button) throw new Error('repeat_unavailable');
           button.click();
         }
         return null;
@@ -684,14 +684,14 @@
           queue.shuffle();
         } else {
           const button = document.querySelector('ytmusic-player-bar .shuffle');
-          if (!button) throw new Error('셔플 버튼을 찾지 못했습니다.');
+          if (!button) throw new Error('shuffle_unavailable');
           button.click();
         }
         return null;
       }
       case 'playQueueIndex': {
         const index = Number(a.index);
-        if (!Number.isInteger(index) || index < 0) throw new Error('잘못된 큐 위치입니다.');
+        if (!Number.isInteger(index) || index < 0) throw new Error('invalid_queue_index');
         const state = store ? safe(() => store.getState()) : null;
         const target = state ? queueTarget(state, index) : null;
         const endpoint = safe(() => target.navigationEndpoint.watchEndpoint);
@@ -701,20 +701,20 @@
         }
         const element = document.querySelectorAll('ytmusic-player-queue ytmusic-player-queue-item')[index];
         const button = element && element.querySelector('ytmusic-play-button-renderer');
-        if (!button) throw new Error('큐에서 해당 곡을 찾지 못했습니다.');
+        if (!button) throw new Error('queue_item_not_found');
         button.click();
         return null;
       }
       case 'queueRemove': {
         const index = Number(a.index);
-        if (!store) throw new Error('큐 편집을 사용할 수 없습니다. YouTube Music 창을 새로고침해 주세요.');
+        if (!store) throw new Error('queue_edit_unavailable');
         const count = (safe(() => store.getState().queue.items, []) || []).length;
-        if (!Number.isInteger(index) || index < 0 || index >= count) throw new Error('잘못된 큐 위치입니다.');
+        if (!Number.isInteger(index) || index < 0 || index >= count) throw new Error('invalid_queue_index');
         store.dispatch({ type: 'REMOVE_ITEM', payload: index });
         return null;
       }
       case 'queueAdd': {
-        if (typeof a.videoId !== 'string' || !a.videoId) throw new Error('곡 정보가 없습니다.');
+        if (typeof a.videoId !== 'string' || !a.videoId) throw new Error('missing_song');
         await queueAdd(store, { videoId: a.videoId }, a.where === 'next' ? 'next' : 'end');
         return null;
       }
@@ -722,7 +722,7 @@
         const endpoint = {};
         if (typeof a.videoId === 'string' && a.videoId) endpoint.videoId = a.videoId;
         if (typeof a.playlistId === 'string' && a.playlistId) endpoint.playlistId = a.playlistId;
-        if (!endpoint.videoId && !endpoint.playlistId) throw new Error('재생할 대상이 없습니다.');
+        if (!endpoint.videoId && !endpoint.playlistId) throw new Error('nothing_to_play');
         navigate(endpoint);
         return null;
       }
@@ -732,8 +732,16 @@
         if (typeof a.query !== 'string' || !a.query.trim()) return [];
         return search(a.query.trim());
       default:
-        throw new Error(`알 수 없는 명령: ${name}`);
+        throw new Error('unknown_command');
     }
+  }
+
+  // Errors are reported as short codes (see the Error(...) calls above); VS Code
+  // shows them in the user's language. Anything unexpected is a generic failure.
+  function errorCode(error) {
+    const message = String((error && error.message) || error);
+    if (!/^[a-z][a-z_]{0,40}$/.test(message)) console.warn('[B-Side]', error);
+    return /^[a-z][a-z_]{0,40}$/.test(message) ? message : 'command_failed';
   }
 
   window.addEventListener('message', (event) => {
@@ -750,7 +758,7 @@
         .then(() => run(data.name, data.args))
         .then(
           (result) => post({ type: 'result', id, ok: true, data: result ?? null }),
-          (error) => post({ type: 'result', id, ok: false, error: String((error && error.message) || error) }),
+          (error) => post({ type: 'result', id, ok: false, error: errorCode(error) }),
         )
         .finally(scheduleState);
     }

@@ -1,0 +1,62 @@
+{
+  "extDescription": {
+    "message": "YouTube Music 재생 상태를 이 컴퓨터의 VS Code(B-Side 익스텐션)와 주고받습니다. 외부 서버로는 아무것도 보내지 않습니다."
+  },
+  "checking": {
+    "message": "확인 중…"
+  },
+  "noResponseTitle": {
+    "message": "확장 프로그램이 응답하지 않습니다"
+  },
+  "noResponseBody": {
+    "message": "chrome://extensions 에서 확장 프로그램을 다시 로드해 주세요."
+  },
+  "noPlayerTitle": {
+    "message": "YouTube Music이 열려 있지 않습니다"
+  },
+  "noPlayerBody": {
+    "message": "YouTube Music 앱을 열면 VS Code에 자동으로 연결합니다. 이미 열려 있다면 그 창을 새로고침해 주세요."
+  },
+  "connectedTitle": {
+    "message": "VS Code에 연결됨"
+  },
+  "nowPlaying": {
+    "message": "재생 중인 곡: $1"
+  },
+  "nothingPlaying": {
+    "message": "재생 중인 곡이 없습니다."
+  },
+  "pairingTitle": {
+    "message": "VS Code에서 승인을 기다리는 중"
+  },
+  "pairingBody": {
+    "message": "VS Code 사이드바에 같은 코드가 보이면 허용을 누르세요."
+  },
+  "deniedTitle": {
+    "message": "연결이 거부되었습니다"
+  },
+  "deniedBody": {
+    "message": "다시 시도하려면 아래 버튼을 누르세요."
+  },
+  "searchingTitle": {
+    "message": "VS Code를 찾는 중"
+  },
+  "searchingBody": {
+    "message": "VS Code가 실행 중이고 B-Side 익스텐션이 켜져 있는지 확인해 주세요."
+  },
+  "limitedShuffle": {
+    "message": "일부 기능(셔플)이 제한된 상태입니다. YouTube Music 창을 새로고침하면 해결됩니다."
+  },
+  "limitedMode": {
+    "message": "제한된 모드로 동작 중입니다. YouTube Music 창을 새로고침하면 큐, 좋아요 등 모든 기능을 쓸 수 있습니다."
+  },
+  "portLabel": {
+    "message": "포트"
+  },
+  "saveButton": {
+    "message": "저장 후 다시 연결"
+  },
+  "portHint": {
+    "message": "VS Code 설정의 bside.port와 같은 값이어야 합니다. 이 컴퓨터(127.0.0.1) 안에서만 통신합니다."
+  }
+}

@@ -176,15 +176,22 @@ await step('a command reaches the Chrome extension and its result comes back', a
   assert.deepEqual(await promise, [{ videoId: 'x' }]);
 });
 
-await step('a failed command rejects with the message', async () => {
+await step('a failed command rejects with its error code', async () => {
   const promise = hub.send('queueRemove', { index: 99 });
   const cmd = await waitFor(() => bridge.messages.find((m) => m.type === 'cmd' && m.name === 'queueRemove'), 'cmd');
-  bridge.send({ type: 'result', id: cmd.id, ok: false, error: '잘못된 큐 위치입니다.' });
-  await assert.rejects(promise, /잘못된 큐 위치/);
+  bridge.send({ type: 'result', id: cmd.id, ok: false, error: 'invalid_queue_index' });
+  await assert.rejects(promise, /^Error: invalid_queue_index$/);
+});
+
+await step('anything that is not a short code becomes a generic failure', async () => {
+  const promise = hub.send('toggleLike');
+  const cmd = await waitFor(() => bridge.messages.find((m) => m.type === 'cmd' && m.name === 'toggleLike'), 'cmd');
+  bridge.send({ type: 'result', id: cmd.id, ok: false, error: '<b>Some long text from elsewhere</b>' });
+  await assert.rejects(promise, /^Error: command_failed$/);
 });
 
 await step('an unanswered command times out', async () => {
-  await assert.rejects(hub.send('next'), /응답하지 않습니다/);
+  await assert.rejects(hub.send('next'), /^Error: timeout$/);
 });
 
 await step('a second window joins as a controller and sees the same player', async () => {
@@ -226,7 +233,7 @@ await step('the Chrome extension reconnects with its saved token, no approval ne
 });
 
 await step('commands fail cleanly when nothing is connected', async () => {
-  await assert.rejects(second.send('playPause'), /연결되어 있지 않습니다/);
+  await assert.rejects(second.send('playPause'), /^Error: not_connected$/);
 });
 
 second?.dispose();

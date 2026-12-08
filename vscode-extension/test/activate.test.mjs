@@ -40,7 +40,8 @@ const statusItems = [];
 const infoMessages = [];
 const executed = [];
 let clipboard = '';
-let answerPairing = '허용';
+let answerPairing = 'Allow';
+let language = 'en';
 let provider = null;
 let providerOptions = null;
 
@@ -59,8 +60,17 @@ const Uri = {
   joinPath: (base, ...parts) => Uri.parse([base.path, ...parts].join('/')),
 };
 
+// Stands in for vscode.l10n.t: looks the English text up in the real Korean
+// bundle when the language is Korean, then fills in {0}, {1}, …
+const koreanBundle = JSON.parse(readFileSync(new URL('../l10n/bundle.l10n.ko.json', import.meta.url), 'utf8'));
+function translate(message, ...args) {
+  const template = language === 'ko' ? (koreanBundle[message] ?? message) : message;
+  return template.replace(/\{(\d+)\}/g, (match, index) => (index in args ? String(args[index]) : match));
+}
+
 const vscode = {
   Uri,
+  l10n: { t: translate },
   StatusBarAlignment: { Left: 1, Right: 2 },
   window: {
     state: { focused: true },
@@ -94,6 +104,9 @@ const vscode = {
     executeCommand: async (id, ...args) => executed.push([id, ...args]),
   },
   env: {
+    get language() {
+      return language;
+    },
     clipboard: { writeText: async (value) => (clipboard = value) },
     openExternal: async () => true,
   },
@@ -223,7 +236,7 @@ await step('a new Chrome extension triggers an approval prompt showing the code'
   bridge = fakeBridge(null);
   const pair = await waitFor(() => bridge.find('pair'), 'pair');
   const prompt = await waitFor(() => infoMessages.find((m) => m.message && m.message.includes(pair.code)), 'prompt');
-  assert.deepEqual(prompt.buttons, ['허용', '거부']);
+  assert.deepEqual(prompt.buttons, ['Allow', 'Deny']);
   await waitFor(() => bridge.find('welcome'), 'welcome');
   // Creating the token for the first time must not restart the connection.
   await new Promise((resolve) => setTimeout(resolve, 150));
@@ -272,9 +285,54 @@ await step('palette and menu commands work', async () => {
   assert.equal(clipboard, 'https://music.youtube.com/playlist?list=PLabc');
 });
 
+await step('errors reach the user as sentences in their language, not codes', async () => {
+  const before = infoMessages.length;
+  bridge.ws.removeAllListeners('message');
+  bridge.ws.on('message', (raw) => {
+    const message = JSON.parse(raw.toString());
+    if (message.type === 'cmd') bridge.ws.send(JSON.stringify({ type: 'result', id: message.id, ok: false, error: 'player_not_ready' }));
+  });
+  registered.get('bside.toggleLike')();
+  const english = await waitFor(() => infoMessages.slice(before).find((m) => m.status), 'status message');
+  assert.equal(english.status, 'B-Side: The player is not ready yet.');
+
+  language = 'ko';
+  const mark = infoMessages.length;
+  registered.get('bside.toggleLike')();
+  const korean = await waitFor(() => infoMessages.slice(mark).find((m) => m.status), 'status message');
+  assert.equal(korean.status, 'B-Side: 플레이어가 아직 준비되지 않았습니다.');
+
+  toExtension({ type: 'search', query: 'x', requestId: 3 });
+  const reply = await waitFor(() => webviewPosts.find((m) => m.type === 'searchResults' && m.requestId === 3), 'search error');
+  assert.equal(reply.error, '플레이어가 아직 준비되지 않았습니다.');
+  language = 'en';
+
+  bridge.ws.removeAllListeners('message');
+  bridge.ws.on('message', (raw) => {
+    const message = JSON.parse(raw.toString());
+    bridge.messages.push(message);
+    if (message.type === 'cmd') bridge.ws.send(JSON.stringify({ type: 'result', id: message.id, ok: true, data: null }));
+  });
+});
+
+await step('the sidebar page is created in the display language', async () => {
+  const make = () => {
+    const webview = { options: null, html: '', cspSource: 'x:', asWebviewUri: (uri) => `x:${uri.path}`, onDidReceiveMessage: () => undefined, postMessage: async (message) => webviewPosts.push(JSON.parse(JSON.stringify(message))) };
+    provider.resolveWebviewView({ webview, visible: true, onDidDispose: () => undefined });
+    return webview.html;
+  };
+  language = 'ko-KR';
+  assert.match(make(), /<html lang="ko">/);
+  language = 'en-US';
+  const html = make();
+  assert.match(html, /<html lang="en">/);
+  assert.ok(html.indexOf('strings.js') < html.indexOf('main.js'), 'strings must load before the UI script');
+  language = 'en';
+});
+
 await step('search results come back to the sidebar', async () => {
   toExtension({ type: 'search', query: 'hello', requestId: 7 });
-  const reply = await waitFor(() => webviewPosts.find((m) => m.type === 'searchResults'), 'search reply');
+  const reply = await waitFor(() => webviewPosts.find((m) => m.type === 'searchResults' && m.requestId === 7), 'search reply');
   assert.equal(reply.requestId, 7);
   assert.deepEqual(reply.items, []);
 });
@@ -283,7 +341,7 @@ await step('resetting the connection forces a new approval', async () => {
   const oldToken = secrets.get('bside.token');
   await context.secrets.delete('bside.token'); // what the reset command does after confirmation
   await waitFor(() => bridge.closed !== null, 'old connection dropped');
-  answerPairing = '거부';
+  answerPairing = 'Deny';
   const again = await (async () => {
     // The port is briefly busy while the old listener shuts down.
     for (let i = 0; i < 40; i++) {

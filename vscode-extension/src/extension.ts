@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import * as crypto from 'crypto';
+import { errorText, uiLanguage } from './i18n';
 import { httpsUrl, Link } from './link';
 import { openMusicApp } from './launcher';
 import { Playlist, SearchResult, Session } from './protocol';
@@ -8,7 +9,7 @@ import { PlayerView, PlaylistsState } from './view';
 
 const TOKEN_KEY = 'bside.token';
 const PLAYLISTS_KEY = 'bside.playlists';
-const LIKED_PLAYLIST: Playlist = { id: 'LM', title: '좋아요 표시한 음악', subtitle: '', thumbnail: null };
+const LIKED_PLAYLIST_ID = 'LM';
 
 /** What VS Code passes to a command run from the sidebar's right-click menu. */
 interface MenuContext {
@@ -19,6 +20,7 @@ interface MenuContext {
 }
 
 export function activate(context: vscode.ExtensionContext): void {
+  const t = vscode.l10n.t;
   const output = vscode.window.createOutputChannel('B-Side');
   const settings = () => vscode.workspace.getConfiguration('bside');
   const log = (message: string) => output.appendLine(`[${new Date().toLocaleTimeString()}] ${message}`);
@@ -57,7 +59,7 @@ export function activate(context: vscode.ExtensionContext): void {
   function run(name: string, args?: unknown): void {
     if (!link) return;
     link.send(name, args).catch((error: Error) => {
-      vscode.window.setStatusBarMessage(`B-Side: ${error.message}`, 4000);
+      vscode.window.setStatusBarMessage(`B-Side: ${errorText(error.message)}`, 4000);
     });
   }
 
@@ -74,7 +76,7 @@ export function activate(context: vscode.ExtensionContext): void {
       playlists = {
         ...playlists,
         loading: false,
-        error: playlists.items.length > 1 ? null : `재생목록을 불러오지 못했습니다. ${(error as Error).message}`,
+        error: playlists.items.length > 1 ? null : t('Could not load playlists. {0}', errorText((error as Error).message)),
       };
     }
     view.postPlaylists(playlists);
@@ -84,27 +86,34 @@ export function activate(context: vscode.ExtensionContext): void {
     session: () => link?.session ?? { link: 'starting', pairingCode: null, player: null, error: null },
     playlists: () => playlists,
     queuePreviewCount: () => settings().get('queuePreviewCount', 5),
+    port: () => settings().get('port', 47821),
     command: run,
     search: async (query) => {
       if (!link) return [];
-      return toSearchResults(await link.send('search', { query }));
+      try {
+        return toSearchResults(await link.send('search', { query }));
+      } catch (error) {
+        throw new Error(errorText((error as Error).message));
+      }
     },
     respondPairing: (allow) => link?.respondPairing(allow),
     refreshPlaylists: () => void refreshPlaylists(),
     openApp: () => void openMusicApp(),
     openGuide: () => {
-      const guide = vscode.Uri.joinPath(context.extensionUri, 'media', 'guide.md');
+      const file = uiLanguage() === 'ko' ? 'guide.ko.md' : 'guide.md';
+      const guide = vscode.Uri.joinPath(context.extensionUri, 'media', file);
       void vscode.commands.executeCommand('markdown.showPreview', guide);
     },
   });
 
   async function promptPairing(code: string): Promise<void> {
+    const allow = t('Allow');
     const choice = await vscode.window.showInformationMessage(
-      `Chrome 확장 프로그램이 YouTube Music 연결을 요청했습니다. Chrome의 확장 프로그램 아이콘에 표시된 코드가 ${code}와 같으면 허용하세요.`,
-      '허용',
-      '거부',
+      t('A Chrome extension wants to connect to B-Side. Allow it only if the Chrome extension icon shows the code {0}.', code),
+      allow,
+      t('Deny'),
     );
-    if (choice && link?.session.pairingCode === code) link.respondPairing(choice === '허용');
+    if (choice && link?.session.pairingCode === code) link.respondPairing(choice === allow);
   }
 
   function onSession(session: Session): void {
@@ -149,7 +158,7 @@ export function activate(context: vscode.ExtensionContext): void {
 
   async function copy(text: string): Promise<void> {
     await vscode.env.clipboard.writeText(text);
-    vscode.window.setStatusBarMessage('링크를 복사했습니다', 2500);
+    vscode.window.setStatusBarMessage(t('Link copied'), 2500);
   }
 
   const commands: Record<string, (arg?: MenuContext) => unknown> = {
@@ -169,17 +178,18 @@ export function activate(context: vscode.ExtensionContext): void {
     'bside.copyLink': () => {
       const videoId = currentVideoId();
       if (videoId) return copy(`https://music.youtube.com/watch?v=${encodeURIComponent(videoId)}`);
-      vscode.window.setStatusBarMessage('재생 중인 곡이 없습니다', 2500);
+      vscode.window.setStatusBarMessage(t('Nothing is playing'), 2500);
       return undefined;
     },
     'bside.resetPairing': async () => {
+      const reset = t('Reset');
       const choice = await vscode.window.showWarningMessage(
-        'Chrome 확장 프로그램과의 연결을 초기화할까요? 다음 연결 때 다시 승인해야 합니다.',
+        t('Reset the connection to the Chrome extension? You will have to approve it again the next time it connects.'),
         { modal: true },
-        '초기화',
+        reset,
       );
       // Deleting the secret restarts the connection in every window (see onDidChange below).
-      if (choice === '초기화') await context.secrets.delete(TOKEN_KEY);
+      if (choice === reset) await context.secrets.delete(TOKEN_KEY);
     },
     'bside.ctx.play': (arg) => {
       if (!arg) return;
@@ -215,7 +225,10 @@ export function activate(context: vscode.ExtensionContext): void {
       webviewOptions: { retainContextWhenHidden: true },
     }),
     vscode.workspace.onDidChangeConfiguration((event) => {
-      if (event.affectsConfiguration('bside.port')) startLink();
+      if (event.affectsConfiguration('bside.port')) {
+        startLink();
+        view.postConfig();
+      }
       if (event.affectsConfiguration('bside.statusBar')) statusBar.setEnabled(settings().get('statusBar', true));
       if (event.affectsConfiguration('bside.queuePreviewCount')) view.postConfig();
     }),
@@ -250,13 +263,15 @@ function toPlaylists(data: unknown): Playlist[] {
     const p = raw as Record<string, unknown>;
     const id = text(p.id, 128);
     if (!id) continue;
-    out.push({ id, title: text(p.title) || '제목 없는 재생목록', subtitle: text(p.subtitle), thumbnail: httpsUrl(p.thumbnail) });
+    out.push({ id, title: text(p.title) || vscode.l10n.t('Untitled playlist'), subtitle: text(p.subtitle), thumbnail: httpsUrl(p.thumbnail) });
   }
   return out;
 }
 
+/** "Liked Music" always exists in YouTube Music, so it is listed even before the library loads. */
 function withLiked(items: Playlist[]): Playlist[] {
-  return items.some((item) => item.id === LIKED_PLAYLIST.id) ? items : [LIKED_PLAYLIST, ...items];
+  if (items.some((item) => item.id === LIKED_PLAYLIST_ID)) return items;
+  return [{ id: LIKED_PLAYLIST_ID, title: vscode.l10n.t('Liked Music'), subtitle: '', thumbnail: null }, ...items];
 }
 
 function toSearchResults(data: unknown): SearchResult[] {

@@ -2,6 +2,7 @@
 
 import * as vscode from 'vscode';
 import * as crypto from 'crypto';
+import { uiLanguage } from './i18n';
 import { Playlist, Progress, SearchResult, Session } from './protocol';
 
 export interface PlaylistsState {
@@ -14,6 +15,7 @@ export interface ViewHost {
   session(): Session;
   playlists(): PlaylistsState;
   queuePreviewCount(): number;
+  port(): number;
   command(name: string, args: unknown): void;
   search(query: string): Promise<SearchResult[]>;
   respondPairing(allow: boolean): void;
@@ -77,7 +79,7 @@ export class PlayerView implements vscode.WebviewViewProvider {
   }
 
   postConfig(): void {
-    this.post({ type: 'config', config: { queuePreviewCount: this.host.queuePreviewCount() } });
+    this.post({ type: 'config', config: { queuePreviewCount: this.host.queuePreviewCount(), port: this.host.port() } });
   }
 
   async focusSearch(): Promise<void> {
@@ -138,6 +140,7 @@ export class PlayerView implements vscode.WebviewViewProvider {
   private html(webview: vscode.Webview, media: vscode.Uri): string {
     const nonce = crypto.randomBytes(16).toString('base64');
     const script = webview.asWebviewUri(vscode.Uri.joinPath(media, 'main.js'));
+    const strings = webview.asWebviewUri(vscode.Uri.joinPath(media, 'strings.js'));
     const style = webview.asWebviewUri(vscode.Uri.joinPath(media, 'main.css'));
     // Scripts: only ours. Images: only Google's artwork hosts. Nothing else loads.
     const csp = [
@@ -147,7 +150,7 @@ export class PlayerView implements vscode.WebviewViewProvider {
       'img-src https://*.googleusercontent.com https://*.ytimg.com https://*.ggpht.com',
     ].join('; ');
     return `<!doctype html>
-<html lang="ko">
+<html lang="${uiLanguage()}">
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="${csp}">
@@ -156,6 +159,7 @@ export class PlayerView implements vscode.WebviewViewProvider {
 </head>
 <body>
 <div id="app"></div>
+<script nonce="${nonce}" src="${strings}"></script>
 <script nonce="${nonce}" src="${script}"></script>
 </body>
 </html>`;

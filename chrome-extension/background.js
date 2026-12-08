@@ -121,7 +121,7 @@ async function connect() {
   };
 
   ws.onerror = () => {
-    lastError = 'VS Code에 연결하지 못했습니다.';
+    lastError = 'connect_failed';
   };
 
   ws.onclose = () => {
@@ -178,13 +178,13 @@ function onHubMessage(ws, message) {
       break;
     case 'cmd':
       if (!activePage) {
-        send({ type: 'result', id: message.id, ok: false, error: 'YouTube Music 창이 열려 있지 않습니다.' });
+        send({ type: 'result', id: message.id, ok: false, error: 'no_window' });
         return;
       }
       try {
         activePage.postMessage({ type: 'cmd', id: message.id, name: message.name, args: message.args });
       } catch {
-        send({ type: 'result', id: message.id, ok: false, error: 'YouTube Music 창에 명령을 보내지 못했습니다.' });
+        send({ type: 'result', id: message.id, ok: false, error: 'page_unreachable' });
       }
       break;
     default:

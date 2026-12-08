@@ -21,10 +21,11 @@ export class StatusBar implements vscode.Disposable {
       created.tooltip = tooltip;
       return created;
     };
-    this.previous = item(-1000, 'bside.previous', '$(chevron-left)', '이전 곡');
-    this.toggle = item(-1001, 'bside.playPause', '$(play)', '재생');
-    this.next = item(-1002, 'bside.next', '$(chevron-right)', '다음 곡');
-    this.title = item(-1003, 'bside.player.focus', '', 'B-Side 사이드바 열기');
+    const t = vscode.l10n.t;
+    this.previous = item(-1000, 'bside.previous', '$(chevron-left)', t('Previous song'));
+    this.toggle = item(-1001, 'bside.playPause', '$(play)', t('Play'));
+    this.next = item(-1002, 'bside.next', '$(chevron-right)', t('Next song'));
+    this.title = item(-1003, 'bside.player.focus', '', t('Open the B-Side sidebar'));
   }
 
   setEnabled(enabled: boolean): void {
@@ -40,7 +41,7 @@ export class StatusBar implements vscode.Disposable {
   /** Called on every progress tick; only the play/pause icon can change. */
   setPlaying(playing: boolean): void {
     this.toggle.text = playing ? '$(debug-pause)' : '$(play)';
-    this.toggle.tooltip = playing ? '일시정지' : '재생';
+    this.toggle.tooltip = playing ? vscode.l10n.t('Pause') : vscode.l10n.t('Play');
   }
 
   private render(): void {

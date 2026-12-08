@@ -1,0 +1,62 @@
+{
+  "extDescription": {
+    "message": "Connects YouTube Music to the B-Side extension in VS Code on this computer. Nothing is sent to any outside server."
+  },
+  "checking": {
+    "message": "Checking…"
+  },
+  "noResponseTitle": {
+    "message": "The extension is not responding"
+  },
+  "noResponseBody": {
+    "message": "Reload the extension on chrome://extensions."
+  },
+  "noPlayerTitle": {
+    "message": "YouTube Music is not open"
+  },
+  "noPlayerBody": {
+    "message": "Open YouTube Music and it connects to VS Code on its own. If it is already open, reload that window."
+  },
+  "connectedTitle": {
+    "message": "Connected to VS Code"
+  },
+  "nowPlaying": {
+    "message": "Now playing: $1"
+  },
+  "nothingPlaying": {
+    "message": "Nothing is playing."
+  },
+  "pairingTitle": {
+    "message": "Waiting for approval in VS Code"
+  },
+  "pairingBody": {
+    "message": "If the VS Code sidebar shows the same code, click Allow there."
+  },
+  "deniedTitle": {
+    "message": "The connection was denied"
+  },
+  "deniedBody": {
+    "message": "Click the button below to try again."
+  },
+  "searchingTitle": {
+    "message": "Looking for VS Code"
+  },
+  "searchingBody": {
+    "message": "Check that VS Code is running and the B-Side extension is enabled."
+  },
+  "limitedShuffle": {
+    "message": "Some features (shuffle) are limited. Reloading the YouTube Music window fixes it."
+  },
+  "limitedMode": {
+    "message": "Running in limited mode. Reload the YouTube Music window to get the queue, likes and everything else."
+  },
+  "portLabel": {
+    "message": "Port"
+  },
+  "saveButton": {
+    "message": "Save and reconnect"
+  },
+  "portHint": {
+    "message": "Must match the bside.port setting in VS Code. Communication stays on this computer (127.0.0.1)."
+  }
+}

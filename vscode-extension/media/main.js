@@ -97,6 +97,21 @@
     return hrs > 0 ? `${hrs}:${String(min).padStart(2, '0')}:${sec}` : `${min}:${sec}`;
   }
 
+  // ------------------------------------------------------------------- text
+
+  const STRINGS = window.BSIDE_STRINGS;
+  const LANGUAGE = (document.documentElement.lang || 'en').toLowerCase().startsWith('ko') ? 'ko' : 'en';
+
+  /** Looks up a string for the current language and fills in {0}, {1}, … */
+  function t(key, ...args) {
+    const template = STRINGS[LANGUAGE][key] ?? STRINGS.en[key] ?? key;
+    return template.replace(/\{(\d+)\}/g, (match, index) => (index in args ? String(args[index]) : match));
+  }
+
+  function songCount(count) {
+    return count === 1 ? t('songCountOne') : t('songCount', count);
+  }
+
   function send(type, payload) {
     vscode.postMessage({ type, ...payload });
   }
@@ -109,7 +124,7 @@
 
   let session = { link: 'starting', pairingCode: null, player: null, error: null };
   let playlists = { items: [], loading: false, error: null };
-  let config = { queuePreviewCount: 5 };
+  let config = { queuePreviewCount: 5, port: 47821 };
 
   const ui = {
     collapsed: saved.collapsed || {},
@@ -177,13 +192,13 @@
     el.search = h('div', 'search');
     el.searchInput = h('input', 'search-input');
     el.searchInput.type = 'text';
-    el.searchInput.placeholder = '노래, 아티스트 검색';
-    el.searchInput.setAttribute('aria-label', '노래 검색');
+    el.searchInput.placeholder = t('searchPlaceholder');
+    el.searchInput.setAttribute('aria-label', t('searchLabel'));
     el.searchInput.addEventListener('keydown', (event) => {
       if (event.key === 'Enter') runSearch();
       if (event.key === 'Escape') closeSearch();
     });
-    el.search.append(el.searchInput, iconButton('close', '검색 닫기', closeSearch));
+    el.search.append(el.searchInput, iconButton('close', t('searchClose'), closeSearch));
     el.search.hidden = true;
 
     // Full-pane message (not connected, approval, errors)
@@ -200,7 +215,7 @@
     el.notice.hidden = true;
 
     // Now playing
-    const now = section('now', '지금 재생 중');
+    const now = section('now', t('nowPlaying'));
     el.now = h('div', 'now');
     context(el.now, { webviewSection: 'now' });
 
@@ -218,7 +233,7 @@
     el.artist = h('div', 'sub');
     el.album = h('div', 'sub');
     meta.append(el.title, el.artist, el.album);
-    el.like = iconButton('heart', '좋아요', () => command('toggleLike'), 'like');
+    el.like = iconButton('heart', t('like'), () => command('toggleLike'), 'like');
     top.append(el.art, meta, el.like);
 
     el.seek = h('input', 'range seek');
@@ -226,7 +241,7 @@
     el.seek.min = '0';
     el.seek.max = '1000';
     el.seek.step = '1';
-    el.seek.setAttribute('aria-label', '재생 위치');
+    el.seek.setAttribute('aria-label', t('seek'));
     el.seek.addEventListener('input', () => {
       seeking = true;
       const target = (Number(el.seek.value) / 1000) * clock.duration;
@@ -247,21 +262,21 @@
     times.append(el.timeNow, el.timeTotal);
 
     const controls = h('div', 'controls');
-    el.shuffle = iconButton('shuffle', '큐 셔플', () => command('shuffle'));
-    el.prev = iconButton('previous', '이전 곡', () => command('previous'), 'big');
-    el.play = iconButton('play', '재생', () => command('playPause'), 'play');
-    el.next = iconButton('next', '다음 곡', () => command('next'), 'big');
-    el.repeat = iconButton('repeat', '반복', () => command('cycleRepeat'));
+    el.shuffle = iconButton('shuffle', t('shuffle'), () => command('shuffle'));
+    el.prev = iconButton('previous', t('previous'), () => command('previous'), 'big');
+    el.play = iconButton('play', t('play'), () => command('playPause'), 'play');
+    el.next = iconButton('next', t('next'), () => command('next'), 'big');
+    el.repeat = iconButton('repeat', t('repeat'), () => command('cycleRepeat'));
     controls.append(el.shuffle, el.prev, el.play, el.next, el.repeat);
 
     const volume = h('div', 'volume');
-    el.mute = iconButton('volume', '음소거', () => command('toggleMute'));
+    el.mute = iconButton('volume', t('mute'), () => command('toggleMute'));
     el.vol = h('input', 'range');
     el.vol.type = 'range';
     el.vol.min = '0';
     el.vol.max = '100';
     el.vol.step = '1';
-    el.vol.setAttribute('aria-label', '볼륨');
+    el.vol.setAttribute('aria-label', t('volume'));
     el.vol.addEventListener('input', () => {
       const value = Number(el.vol.value);
       volumeHoldUntil = performance.now() + 700;
@@ -277,11 +292,11 @@
     volume.append(el.mute, el.vol, el.volValue);
 
     el.now.append(top, el.seek, times, controls, volume);
-    el.nowEmpty = h('div', 'empty', '재생 중인 곡이 없습니다. 아래 재생목록에서 골라 시작해 보세요.');
+    el.nowEmpty = h('div', 'empty', t('nowEmpty'));
     now.body.append(el.now, el.nowEmpty);
 
     // Up next
-    const queue = section('queue', '다음 곡');
+    const queue = section('queue', t('upNext'));
     el.queueSection = queue.root;
     el.queueCount = queue.extra;
     el.queueList = h('div', 'list');
@@ -294,16 +309,16 @@
     queue.body.append(el.queueList, el.queueMore);
 
     // Playlists
-    const lists = section('playlists', '재생목록');
+    const lists = section('playlists', t('playlists'));
     el.playlistSection = lists.root;
-    lists.extra.appendChild(iconButton('refresh', '재생목록 새로고침', () => send('refreshPlaylists'), 'small'));
+    lists.extra.appendChild(iconButton('refresh', t('refreshPlaylists'), () => send('refreshPlaylists'), 'small'));
     el.playlistList = h('div', 'list');
     lists.body.append(el.playlistList);
 
     // Search results (replaces the two lists above while searching)
     el.results = h('section', 'sec');
     const resultsHeader = h('div', 'sec-h static');
-    el.resultsTitle = h('span', 'sec-title', '검색 결과');
+    el.resultsTitle = h('span', 'sec-title', t('searchResults'));
     resultsHeader.append(el.resultsTitle);
     el.resultsList = h('div', 'list');
     el.results.append(resultsHeader, el.resultsList);
@@ -325,38 +340,45 @@
     if (link === 'pairing') {
       return {
         icon: 'bars',
-        title: '연결 승인 대기 중…',
-        body: 'Chrome의 확장 프로그램 아이콘에 같은 코드가 표시되어 있으면 허용을 누르세요.',
+        title: t('pairingTitle'),
+        body: t('pairingBody'),
         code: session.pairingCode,
         actions: [
-          ['허용', () => send('pair', { allow: true }), true],
-          ['거부', () => send('pair', { allow: false }), false],
+          [t('allow'), () => send('pair', { allow: true }), true],
+          [t('deny'), () => send('pair', { allow: false }), false],
         ],
       };
     }
     if (link === 'error') {
-      return { icon: 'bars', title: '연결할 수 없습니다', body: session.error || '', actions: [] };
+      return { icon: 'bars', title: t('errorTitle'), body: errorBody(session.error), actions: [] };
     }
     if (link === 'starting') {
-      return { icon: 'bars', title: '연결 준비 중…', body: '', actions: [] };
+      return { icon: 'bars', title: t('startingTitle'), body: '', actions: [] };
     }
     if (link === 'connected') {
       return {
         icon: 'bars',
-        title: 'YouTube Music 창을 찾는 중…',
-        body: '앱이 이미 열려 있다면 그 창을 한 번 새로고침해 주세요.',
-        actions: [['앱 열기', () => send('openApp'), true]],
+        title: t('findingTitle'),
+        body: t('findingBody'),
+        actions: [[t('openApp'), () => send('openApp'), true]],
       };
     }
     return {
       icon: 'bars',
-      title: 'YouTube Music 앱을 켜 주세요',
-      body: 'Chrome의 YouTube Music 앱이 실행되면 자동으로 연결됩니다.',
+      title: t('waitingTitle'),
+      body: t('waitingBody'),
       actions: [
-        ['앱 열기', () => send('openApp'), true],
-        ['설치 안내', () => send('guide'), false],
+        [t('openApp'), () => send('openApp'), true],
+        [t('setupGuide'), () => send('guide'), false],
       ],
     };
+  }
+
+  /** The session carries an error code; turn it into a sentence. */
+  function errorBody(code) {
+    if (code === 'port_in_use') return t('errPortInUse', config.port);
+    if (code === 'port_unavailable') return t('errPortUnavailable', config.port);
+    return '';
   }
 
   let gateKey = '';
@@ -389,10 +411,10 @@
     if (!player || !track) return;
 
     context(el.now, { webviewSection: 'now', videoId: track.videoId });
-    el.title.textContent = track.title || '제목 없음';
+    el.title.textContent = track.title || t('untitled');
     el.title.title = track.title;
     el.artist.textContent = track.artist;
-    el.album.textContent = player.adPlaying ? '광고 재생 중' : track.album || '';
+    el.album.textContent = player.adPlaying ? t('adPlaying') : track.album || '';
     el.album.hidden = !el.album.textContent;
 
     if (track.thumbnail) {
@@ -406,20 +428,20 @@
     setIcon(el.like, liked ? 'heartFilled' : 'heart');
     el.like.classList.toggle('on', liked);
     el.like.setAttribute('aria-pressed', String(liked));
-    el.like.title = liked ? '좋아요 취소' : '좋아요';
+    el.like.title = liked ? t('unlike') : t('like');
     el.like.setAttribute('aria-label', el.like.title);
 
     setIcon(el.play, player.playing ? 'pause' : 'play');
-    el.play.title = player.playing ? '일시정지' : '재생';
+    el.play.title = player.playing ? t('pause') : t('play');
     el.play.setAttribute('aria-label', el.play.title);
 
     setIcon(el.repeat, player.repeat === 'ONE' ? 'repeatOne' : 'repeat');
     el.repeat.classList.toggle('on', player.repeat !== 'NONE');
-    el.repeat.title = { NONE: '반복 안 함', ALL: '전체 반복', ONE: '한 곡 반복' }[player.repeat];
+    el.repeat.title = { NONE: t('repeatNone'), ALL: t('repeatAll'), ONE: t('repeatOne') }[player.repeat];
     el.repeat.setAttribute('aria-label', el.repeat.title);
 
     setIcon(el.mute, player.muted || player.volume === 0 ? 'muted' : 'volume');
-    el.mute.title = player.muted ? '음소거 해제' : '음소거';
+    el.mute.title = player.muted ? t('unmute') : t('mute');
     el.mute.setAttribute('aria-label', el.mute.title);
     if (performance.now() > volumeHoldUntil) {
       el.vol.value = String(player.volume);
@@ -482,7 +504,7 @@
       picture.appendChild(badge);
     }
     const body = h('div', 'row-text');
-    const first = h('div', 'row-title', title || '제목 없음');
+    const first = h('div', 'row-title', title || t('untitled'));
     first.title = title || '';
     body.appendChild(first);
     if (subtitle) body.appendChild(h('div', 'row-sub', subtitle));
@@ -512,7 +534,7 @@
     const visible = ui.queueExpanded ? upcoming : upcoming.slice(0, limit);
     const hiddenCount = upcoming.length - visible.length;
 
-    el.queueCount.textContent = after > 0 ? `${after}곡` : '';
+    el.queueCount.textContent = after > 0 ? songCount(after) : '';
 
     const key = JSON.stringify([visible, hiddenCount, ui.queueExpanded, player ? player.playing : false]);
     if (!force && key === queueKey) return;
@@ -524,7 +546,7 @@
       if (item.automix && !dividerShown) {
         dividerShown = true;
         const divider = h('div', 'divider');
-        divider.appendChild(h('span', '', '자동재생'));
+        divider.appendChild(h('span', '', t('autoplay')));
         nodes.push(divider);
       }
       nodes.push(
@@ -540,11 +562,11 @@
         }),
       );
     }
-    if (nodes.length === 0) nodes.push(h('div', 'empty', '대기 중인 곡이 없습니다.'));
+    if (nodes.length === 0) nodes.push(h('div', 'empty', t('queueEmpty')));
     el.queueList.replaceChildren(...nodes);
 
     el.queueMore.hidden = !(hiddenCount > 0 || (ui.queueExpanded && upcoming.length > limit));
-    el.queueMore.textContent = ui.queueExpanded ? '접기' : `더 보기 (${hiddenCount}곡)`;
+    el.queueMore.textContent = ui.queueExpanded ? t('showLess') : t('showMore', hiddenCount);
   }
 
   let playlistKey = '';
@@ -565,8 +587,8 @@
     );
     if (nodes.length === 0) {
       const message = playlists.loading
-        ? '불러오는 중…'
-        : playlists.error || '재생목록이 없습니다. YouTube Music에서 재생목록을 만들거나 저장하면 여기에 표시됩니다.';
+        ? t('loading')
+        : playlists.error || t('playlistsEmpty');
       nodes.push(h('div', 'empty', message));
     }
     el.playlistList.replaceChildren(...nodes);
@@ -580,11 +602,11 @@
     if (!showing) return;
     const nodes = [];
     if (ui.searchLoading) {
-      nodes.push(h('div', 'empty', '검색 중…'));
+      nodes.push(h('div', 'empty', t('searching')));
     } else if (ui.searchError) {
       nodes.push(h('div', 'empty', ui.searchError));
     } else if (ui.searchResults.length === 0) {
-      nodes.push(h('div', 'empty', '검색 결과가 없습니다. 다른 검색어로 시도해 보세요.'));
+      nodes.push(h('div', 'empty', t('searchEmpty')));
     } else {
       for (const item of ui.searchResults) {
         nodes.push(
@@ -593,7 +615,7 @@
             subtitle: item.subtitle,
             image: item.thumbnail,
             ctx: { webviewSection: 'searchItem', videoId: item.videoId },
-            action: iconButton('playNext', '다음에 재생', () => command('queueAdd', { videoId: item.videoId, where: 'next' }), 'small row-action'),
+            action: iconButton('playNext', t('playNext'), () => command('queueAdd', { videoId: item.videoId, where: 'next' }), 'small row-action'),
             onActivate: () => command('playVideo', { videoId: item.videoId }),
           }),
         );
@@ -607,7 +629,7 @@
     const limited = !!player && !player.source.store;
     el.notice.hidden = !limited;
     if (limited) {
-      el.notice.textContent = '제한 모드로 동작 중입니다. YouTube Music 창을 새로고침하면 큐와 좋아요 등 모든 기능을 쓸 수 있습니다.';
+      el.notice.textContent = t('limited');
     }
   }
 
@@ -679,8 +701,9 @@
         if (session.player) renderPlaylists();
         break;
       case 'config':
-        config = message.config;
+        config = { ...config, ...message.config };
         if (session.player) renderQueue(true);
+        else renderGate();
         break;
       case 'searchResults':
         if (message.requestId !== ui.searchRequest) break;
