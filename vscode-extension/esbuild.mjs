@@ -15,7 +15,7 @@ const builds = [
   // The extension itself. `vscode` is provided by the editor at run time.
   { ...common, entryPoints: ['src/extension.ts'], outfile: 'dist/extension.js', external: ['vscode'] },
   // The connection layer on its own, so it can be tested without an editor.
-  { ...common, entryPoints: ['src/link.ts'], outfile: 'dist/link.js' },
+  { ...common, entryPoints: ['../core/link.ts'], outfile: 'dist/link.js' },
 ];
 
 if (watch) {

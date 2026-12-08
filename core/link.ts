@@ -1,11 +1,11 @@
-// The connection between VS Code and the Chrome extension.
+// The connection between a B-Side front end and the Chrome extension.
 //
-// One VS Code window (the "hub") listens on 127.0.0.1 and the Chrome extension
-// connects to it. Other VS Code windows find the port taken and connect to the
-// hub as "controllers", so every window shows the same player. When the hub
-// window closes, a controller takes over the port.
+// One front end (a VS Code window, or the terminal app) is the "hub": it
+// listens on 127.0.0.1 and the Chrome extension connects to it. The others
+// find the port taken and connect to the hub as "controllers", so they all
+// show the same player. When the hub goes away, a controller takes over.
 //
-// This file must not import `vscode`, so it can be tested with plain Node.
+// This file must not import `vscode`: the terminal app uses it too.
 
 import { EventEmitter } from 'events';
 import * as crypto from 'crypto';
@@ -516,8 +516,22 @@ function sameSecret(a: string, b: string): boolean {
 // Everything that arrives over the socket is rebuilt field by field, so the
 // rest of the extension can rely on the types.
 
+// Control characters (which a terminal would obey, e.g. escape sequences) and
+// invisible direction overrides (which can make text read differently from
+// what it is) are removed from every piece of text that comes from outside.
+const UNSAFE_CHARACTERS = /[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+
+export function safeText(value: unknown, max = 300): string {
+  return typeof value === 'string' ? value.replace(UNSAFE_CHARACTERS, ' ').slice(0, max) : '';
+}
+
+/** YouTube ids are letters, digits, "-" and "_"; anything else is dropped. */
+export function safeId(value: unknown, max = 128): string {
+  return typeof value === 'string' && value.length <= max && /^[A-Za-z0-9_-]+$/.test(value) ? value : '';
+}
+
 function str(value: unknown, max = 300): string {
-  return typeof value === 'string' ? value.slice(0, max) : '';
+  return safeText(value, max);
 }
 
 function num(value: unknown, fallback = 0): number {
@@ -536,7 +550,7 @@ function normalizeProgress(input: unknown): Progress {
 function normalizeTrack(input: unknown): Track | null {
   if (!input || typeof input !== 'object') return null;
   const t = input as Record<string, unknown>;
-  const videoId = str(t.videoId, 64);
+  const videoId = safeId(t.videoId, 64);
   if (!videoId) return null;
   const like = str(t.likeStatus, 16);
   return {
@@ -558,7 +572,7 @@ function normalizeQueue(input: unknown): QueueItem[] {
     const q = raw as Record<string, unknown>;
     out.push({
       index: Math.max(0, Math.trunc(num(q.index, out.length))),
-      videoId: str(q.videoId, 64),
+      videoId: safeId(q.videoId, 64),
       title: str(q.title),
       artist: str(q.artist),
       duration: str(q.duration, 16),
@@ -583,7 +597,7 @@ export function normalizePlayer(input: unknown): PlayerState | null {
     muted: !!p.muted,
     repeat: (['ALL', 'ONE'].includes(repeat) ? repeat : 'NONE') as RepeatMode,
     queue: normalizeQueue(p.queue),
-    playlistId: str(p.playlistId, 128) || null,
+    playlistId: safeId(p.playlistId, 128) || null,
     source: { hook: !!source.hook, store: !!source.store },
   };
 }

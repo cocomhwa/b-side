@@ -2,7 +2,7 @@
 
 import * as vscode from 'vscode';
 import { t } from './i18n';
-import { Session } from './protocol';
+import { Session } from '../../core/protocol';
 
 const MAX_LABEL = 44;
 

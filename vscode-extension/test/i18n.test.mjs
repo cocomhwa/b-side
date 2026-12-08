@@ -47,13 +47,15 @@ step('package.json: every %key% exists in both languages', () => {
   for (const value of Object.values(korean)) assert.ok(hasKorean(value) || /^[\w/ -]+$/.test(value));
 });
 
-step('extension messages: every t(...) string has a Korean translation', () => {
-  const bundle = json('../src/locales/ko.json');
+step('messages: every t(...) sentence in the extension, the terminal app and core has a Korean translation', () => {
+  const bundle = json('../../core/locales/ko.json');
   const used = new Set();
-  for (const file of readdirSync(new URL('../src/', import.meta.url)).filter((name) => name.endsWith('.ts'))) {
-    const source = read(`../src/${file}`);
-    assert.ok(!hasKorean(source), `${file} still contains Korean text`);
-    for (const match of source.matchAll(/\bt\(\s*'((?:[^'\\]|\\.)*)'/g)) used.add(match[1].replace(/\\'/g, "'"));
+  for (const folder of ['../src/', '../../core/', '../../cli/src/']) {
+    for (const file of readdirSync(new URL(folder, import.meta.url)).filter((name) => name.endsWith('.ts'))) {
+      const source = read(`${folder}${file}`);
+      assert.ok(!hasKorean(source), `${folder}${file} still contains Korean text`);
+      for (const match of source.matchAll(/\bt\(\s*'((?:[^'\\]|\\.)*)'/g)) used.add(match[1].replace(/\\'/g, "'"));
+    }
   }
   assert.ok(used.size > 30, `found only ${used.size} strings`);
   for (const message of used) assert.ok(message in bundle, `no Korean translation for: ${message}`);
@@ -96,13 +98,13 @@ step('Chrome extension: both languages define the same messages, and every one u
 });
 
 step('every error code the Chrome extension can send has a sentence', () => {
-  const known = new Set([...read('../src/i18n.ts').matchAll(/case '([a-z_]+)':/g)].map((m) => m[1]));
+  const known = new Set([...read('../../core/i18n.ts').matchAll(/case '([a-z_]+)':/g)].map((m) => m[1]));
   const sent = new Set();
   for (const file of ['inject.js', 'background.js']) {
     const source = read(`../../chrome-extension/${file}`);
     for (const match of source.matchAll(/new Error\('([a-z_]+)'\)|error: '([a-z_]+)'/g)) sent.add(match[1] || match[2]);
   }
-  for (const match of read('../src/link.ts').matchAll(/const (?:NOT_CONNECTED|TIMEOUT) = '([a-z_]+)'/g)) sent.add(match[1]);
+  for (const match of read('../../core/link.ts').matchAll(/const (?:NOT_CONNECTED|TIMEOUT) = '([a-z_]+)'/g)) sent.add(match[1]);
   assert.ok(sent.size >= 15, `found only ${sent.size} codes`);
   for (const code of sent) assert.ok(known.has(code), `no sentence for error code: ${code}`);
 });

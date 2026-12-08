@@ -19,6 +19,7 @@
 - 검색: 노래를 찾아 바로 재생하거나 "다음에 재생"으로 큐에 추가
 - 상태바: 사이드바를 닫아도 현재 곡과 재생 버튼 표시
 - 명령 팔레트: `B-Side:` 로 시작하는 명령 (단축키는 직접 지정)
+- 터미널: 같은 조작을 `bside` 명령과 전체 화면 플레이어로 ([터미널](#터미널) 참고)
 - VS Code 창을 여러 개 열어도 모든 창이 같은 플레이어를 보여줍니다.
 
 ## 언어
@@ -32,6 +33,48 @@ B-Side는 한국어와 영어를 지원합니다. 기본값은 VS Code의 표시
 
 Chrome 확장 프로그램의 팝업에는 맨 아래에 별도의 **언어** 선택이 있습니다(기본값은 Chrome의 언어).
 
+## 터미널
+
+`bside`는 같은 리모컨의 터미널판입니다. 단독으로도, VS Code와 함께도 쓸 수 있습니다(연결 하나를 같이 씁니다).
+
+```
+$ bside status
+▶ 새벽 코딩 — 파란 고양이 밴드   1:24 / 3:41   볼륨 65
+$ bside next
+▶ 세미콜론의 밤 — 루프 앤 브레이크   0:00 / 4:02   볼륨 65
+$ bside search 머지 컨플릭트
+1  머지 컨플릭트 블루스   노래 • 리베이스 • 2:58
+$ bside play 1
+```
+
+인자 없이 `bside`만 실행하면 전체 화면 플레이어가 뜹니다(`?`를 누르면 단축키 목록).
+
+```
+ B-Side                                                             ● 연결됨
+
+ ▶ 새벽 코딩                                                               ♥
+   파란 고양이 밴드 · 야간 작업
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━──────────────────────────────────────────────
+   1:24                                                                3:41
+   전체 반복 · 볼륨 65
+
+ 다음 곡 (5)
+ ▸ 세미콜론의 밤                            루프 앤 브레이크          4:02
+   머지 컨플릭트 블루스                     리베이스                  2:58
+
+ 재생목록
+   좋아요 표시한 음악
+   코딩할 때 듣는 로파이                    곡 42개
+
+ space 재생/정지   n 다음   p 이전   / 검색   tab 목록 이동   ? 단축키   q 종료
+```
+
+`bside help`에 모든 명령이 나옵니다. 놓치기 쉬운 것 몇 가지:
+
+- `bside status --format "{icon} {title} — {artist}"`: 원하는 형식의 한 줄을 출력합니다. tmux 상태줄이나 셸 프롬프트에 쓰기 좋습니다. `--json`은 전체 정보를 출력합니다.
+- `bside serve`: 연결을 계속 열어 둡니다. 이것이 없고 VS Code도 꺼져 있으면, 명령마다 Chrome이 연결될 때까지 몇 초를 기다립니다.
+- `bside lang ko` (또는 `en`, `auto`): 언어를 정합니다.
+
 ## 구조
 
 ```
@@ -40,16 +83,18 @@ YouTube Music (Chrome 웹 앱)
    │
    │  WebSocket, 127.0.0.1 전용, 최초 1회 승인
    ▼
-VS Code
-      vscode-extension/   사이드바, 상태바, 명령
+VS Code                   vscode-extension/   사이드바, 상태바, 명령
+터미널                    cli/                `bside` 명령과 전체 화면 플레이어
+      둘 다 core/ (연결, 공용 문구, 토큰)를 사용
 ```
 
 ## 설치
 
-두 가지를 설치해야 합니다. [Releases](https://github.com/cocomhwa/b-side/releases) 페이지에서 최신 버전의 파일 두 개를 내려받으세요.
+[Releases](https://github.com/cocomhwa/b-side/releases) 페이지에서 최신 버전의 파일을 내려받으세요. Chrome 확장 프로그램은 항상 필요하고, VS Code 익스텐션과 터미널 프로그램은 쓰고 싶은 쪽(또는 둘 다)을 받으면 됩니다.
 
-- `b-side-<버전>.vsix`: VS Code 익스텐션
 - `chrome-extension-<버전>.zip`: Chrome 확장 프로그램
+- `b-side-<버전>.vsix`: VS Code 익스텐션
+- `bside-<버전>.js`: 터미널 프로그램 (Node.js 18 이상 필요)
 
 ### 1. YouTube Music을 Chrome 앱으로 설치
 
@@ -70,44 +115,59 @@ code --install-extension b-side-<버전>.vsix
 
 또는 VS Code의 확장 보기에서 `…` → **VSIX에서 설치**를 선택합니다.
 
-### 4. 연결 승인 (최초 1회)
+### 4. 터미널 프로그램 설치 (선택)
 
-YouTube Music을 연 상태에서 VS Code 사이드바의 B-Side 아이콘을 누르면 4자리 코드가 보입니다. Chrome의 확장 프로그램 아이콘에 같은 숫자가 표시되어 있으면 **허용**을 누릅니다.
+파일 하나입니다. 실행 권한을 주고 `PATH`에 있는 폴더에 `bside`라는 이름으로 옮기세요.
+
+```bash
+chmod +x bside-<버전>.js && mv bside-<버전>.js ~/.local/bin/bside
+```
+
+### 5. 연결 승인 (최초 1회)
+
+YouTube Music을 연 상태에서 VS Code 사이드바의 B-Side 아이콘을 누르면 4자리 코드가 보입니다. Chrome의 확장 프로그램 아이콘에 같은 숫자가 표시되어 있으면 **허용**을 누릅니다. 터미널에서는 `bside`를 실행하고 `y`를 누르면 됩니다. 한 번 승인하면 VS Code와 터미널 모두에 적용됩니다.
 
 <img src="docs/screenshot-pairing.ko.png" alt="연결 승인 화면" width="300">
 
 ## 보안
 
 - 통신은 이 컴퓨터 안(`127.0.0.1`)에서만 이루어집니다. 외부 서버로 보내는 데이터는 없습니다.
-- Google 로그인 정보는 Chrome 밖으로 나가지 않습니다. VS Code가 받는 것은 곡 정보와 재생 상태뿐입니다.
+- Google 로그인 정보는 Chrome 밖으로 나가지 않습니다. B-Side가 받는 것은 곡 정보와 재생 상태뿐입니다.
 - 재생목록과 검색은 YouTube Music 페이지 안에서 페이지 자신의 세션으로 요청합니다. 쿠키를 꺼내 저장하거나 전달하지 않습니다.
-- 다른 웹 페이지나 프로그램이 연결하지 못하도록, 연결 요청의 출처를 확인하고 최초 연결 때 사용자의 승인을 받습니다. 승인 후에는 OS 키체인(VS Code SecretStorage)에 저장된 토큰으로 확인합니다.
-- 사이드바는 곡 제목 같은 외부 문자열을 HTML로 해석하지 않으며, 스크립트는 익스텐션 자신의 것만, 이미지는 Google 썸네일 서버의 것만 불러옵니다.
+- 다른 웹 페이지나 프로그램이 연결하지 못하도록 연결 요청의 출처를 확인하고, 최초 연결은 4자리 코드를 비교해 사용자가 직접 승인해야 합니다. 자동으로 승인되는 경우는 없습니다. 터미널에서는 `y`를 눌러야만 승인되고, 터미널 없이 실행된 명령(스크립트, 파이프)은 승인 자체를 할 수 없습니다.
+- 승인 후에는 무작위 토큰을 씁니다. 토큰은 `~/.config/b-side/token`에 본인만 읽을 수 있게(파일 권한 `0600`, 폴더 권한 `0700`) 저장되고, VS Code와 터미널이 승인 하나를 같이 씁니다. 토큰 파일이 링크이거나, 다른 사용자 소유이거나, 다른 사용자가 읽을 수 있는 상태였다면 B-Side는 그 파일을 버리고 승인을 다시 요청합니다. 토큰으로 할 수 있는 일은 재생 조작과 재생 정보 읽기뿐입니다. 이미 본인 계정으로 실행 중인 프로그램은 이 파일을 읽을 수 있지만, 그런 프로그램은 브라우저도 직접 조작할 수 있습니다.
+- YouTube Music에서 온 글자(제목, 아티스트, 검색 결과)는 제어 문자와 보이지 않는 방향 전환 문자를 제거한 뒤에 표시합니다. 곡 제목으로 터미널에 제어 명령을 보낼 수 없습니다. ID는 YouTube ID 형식일 때만 받아들입니다.
+- 사이드바는 외부 문자열을 HTML로 해석하지 않으며, 스크립트는 익스텐션 자신의 것만, 이미지는 Google 썸네일 서버의 것만 불러옵니다.
+- 터미널 프로그램은 다른 프로그램이나 셸 명령을 실행하지 않습니다.
 
 ## 알아둘 점
 
 - YouTube Music의 공식 API가 아니라 웹 페이지 내부 구조에 의존합니다. YouTube Music이 개편되면 일부 기능이 동작하지 않을 수 있고, 그때는 `chrome-extension/inject.js` 를 고쳐야 합니다.
 - 페이지 내부에 접근하지 못하면 "제한 모드"로 떨어져 재생/정지/이동/볼륨만 동작합니다. YouTube Music 창을 새로고침하면 대부분 해결됩니다.
 - 큐 순서 변경(드래그)은 아직 없습니다.
+- 터미널 프로그램은 macOS에서 테스트했고, Windows에서는 확인하지 못했습니다.
 - macOS에서 개발했습니다. "앱 열기" 버튼은 macOS에서만 Chrome 웹 앱을 직접 찾아 열고, 다른 OS에서는 기본 브라우저로 엽니다.
 
 ## 개발
 
 ```bash
-cd vscode-extension && npm install && npm test
+npm install && npm test
 ```
 
-테스트는 네 가지입니다.
+저장소는 npm 워크스페이스입니다. `core/`(공용 코드), `vscode-extension/`, `cli/`, 그리고 빌드가 필요 없는 `chrome-extension/`으로 이루어져 있습니다. 테스트는 다음과 같습니다.
 
 - `vscode-extension/test/hub.test.mjs`: 연결 계층. 가짜 Chrome 확장 프로그램으로 승인, 명령 왕복, 여러 창, 창 종료 시 인계를 확인합니다.
 - `vscode-extension/test/activate.test.mjs`: `vscode` 모듈 대역으로 익스텐션 전체를 구동합니다.
 - `vscode-extension/test/i18n.test.mjs`: 한쪽 언어에만 있는 문구가 생기면 실패합니다.
 - `tools/test-inject.mjs`: 페이지 스크립트를 모의 YouTube Music 페이지에서 실행합니다. 실제 YouTube Music의 변경은 잡아내지 못합니다.
+- `cli/test/render.test.mjs`: 모든 크기에서의 터미널 배치, 키 해석, 토큰 파일 안전 검사, 외부 글자 정리.
+- `cli/test/cli.test.mjs`: 실제 `bside` 프로그램을 가짜 Chrome 확장 프로그램에 붙여 실행합니다. 전체 화면 플레이어는 가상 터미널 안에서 돌립니다.
 
 설치 파일을 직접 만들려면:
 
 ```bash
-cd vscode-extension && npm run package
+npm run package --workspace vscode-extension   # b-side-<버전>.vsix
+npm run build --workspace cli                  # cli/dist/bside.js
 ```
 
 화면만 브라우저에서 보려면 저장소 루트를 정적 서버로 띄우고 아래 주소를 엽니다.
@@ -119,7 +179,7 @@ VS Code에서 `vscode-extension` 폴더를 열고 F5를 누르면 개발용 창�
 
 ### 릴리스
 
-`vscode-extension/package.json` 과 `chrome-extension/manifest.json` 의 버전을 같은 값으로 올리고, 그 버전의 태그(`v0.1.0` 형식)를 푸시하면 GitHub Actions가 두 파일을 빌드해 릴리스에 첨부합니다.
+`vscode-extension/package.json`, `cli/package.json`, `chrome-extension/manifest.json` 의 버전을 같은 값으로 올리고, 그 버전의 태그(`v0.3.0` 형식)를 푸시하면 GitHub Actions가 세 파일을 빌드해 릴리스에 첨부합니다.
 
 ## 라이선스와 감사의 말
 

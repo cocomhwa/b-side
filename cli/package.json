@@ -1,0 +1,32 @@
+{
+  "name": "b-side-cli",
+  "version": "0.3.0",
+  "description": "B-Side in your terminal: control YouTube Music running in Chrome (unofficial).",
+  "private": true,
+  "license": "GPL-3.0-only",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/cocomhwa/b-side.git"
+  },
+  "bin": {
+    "bside": "dist/bside.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "build": "node esbuild.mjs",
+    "typecheck": "tsc --noEmit",
+    "pretest": "npm run build",
+    "test": "node test/render.test.mjs && node test/cli.test.mjs"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.0",
+    "@types/ws": "^8.5.12",
+    "esbuild": "^0.24.0",
+    "typescript": "^5.6.0"
+  }
+}

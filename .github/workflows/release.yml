@@ -1,7 +1,7 @@
 name: Release
 
-# Pushing a tag like v0.1.0 builds both extensions and attaches them to a
-# GitHub release.
+# Pushing a tag like v0.3.0 builds the VS Code extension, the terminal program
+# and the Chrome extension, and attaches them to a GitHub release.
 
 on:
   push:
@@ -19,37 +19,33 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: vscode-extension/package-lock.json
 
-      - name: Check that the tag matches both version numbers
+      - name: Check that the tag matches every version number
         env:
           TAG: ${{ github.ref_name }}
         run: |
           version="${TAG#v}"
-          vscode_version="$(node -p "require('./vscode-extension/package.json').version")"
-          chrome_version="$(node -p "require('./chrome-extension/manifest.json').version")"
-          if [ "$version" != "$vscode_version" ] || [ "$version" != "$chrome_version" ]; then
-            echo "Tag $TAG does not match vscode-extension ($vscode_version) and chrome-extension ($chrome_version)." >&2
-            exit 1
-          fi
+          for file in vscode-extension/package.json cli/package.json chrome-extension/manifest.json; do
+            found="$(node -p "require('./$file').version")"
+            if [ "$version" != "$found" ]; then
+              echo "Tag $TAG does not match $file ($found)." >&2
+              exit 1
+            fi
+          done
           echo "VERSION=$version" >> "$GITHUB_ENV"
 
       - name: Build and test
-        working-directory: vscode-extension
         run: |
           npm ci
           npm run typecheck
-          npm run build
           npm test
 
-      - name: Package the VS Code extension
-        working-directory: vscode-extension
-        run: npm run package
-
-      - name: Package the Chrome extension
+      - name: Package everything
         run: |
           mkdir -p release
+          npm run package --workspace vscode-extension
           cp vscode-extension/*.vsix release/
+          cp cli/dist/bside.js "release/bside-$VERSION.js"
           (cd chrome-extension && zip -r "../release/chrome-extension-$VERSION.zip" .)
 
       - name: Create the GitHub release

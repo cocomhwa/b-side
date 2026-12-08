@@ -1,13 +1,15 @@
 import * as vscode from 'vscode';
-import * as crypto from 'crypto';
 import { editorLanguage, errorText, languageChoice, LanguageChoice, t, uiLanguage } from './i18n';
-import { httpsUrl, Link } from './link';
+import { Link } from '../../core/link';
+import { toPlaylists, toSearchResults } from '../../core/parse';
 import { openMusicApp } from './launcher';
-import { Playlist, SearchResult, Session } from './protocol';
+import { Playlist, Session } from '../../core/protocol';
+import { ensureToken, readToken, resetToken, watchToken } from '../../core/token';
 import { StatusBar } from './statusBar';
 import { PlayerView, PlaylistsState } from './view';
 
-const TOKEN_KEY = 'bside.token';
+/** Where versions before 0.3 kept the token (VS Code's own secret storage). */
+const LEGACY_TOKEN_KEY = 'bside.token';
 const PLAYLISTS_KEY = 'bside.playlists';
 const LIKED_PLAYLIST_ID = 'LM';
 
@@ -24,29 +26,29 @@ export function activate(context: vscode.ExtensionContext): void {
   const settings = () => vscode.workspace.getConfiguration('bside');
   const log = (message: string) => output.appendLine(`[${new Date().toLocaleTimeString()}] ${message}`);
 
-  // The secret the Chrome extension must present. Kept in the OS keychain.
-  // `knownToken` is the value this window last saw, so that our own first
-  // write is not mistaken for a reset (see secrets.onDidChange below).
-  let knownToken: string | undefined;
+  // The secret the Chrome extension must present. It lives in a file only this
+  // user can read (core/token.ts) so the terminal app shares the same approval.
+  // `knownToken` is the value this window last saw, so a change made elsewhere
+  // (a reset in another window or in the terminal) can be told apart.
+  let knownToken: string | null = null;
 
   async function getToken(): Promise<string> {
-    const existing = await context.secrets.get(TOKEN_KEY);
-    if (existing) {
-      knownToken = existing;
-      return existing;
+    let token = await readToken();
+    if (!token) {
+      // First run of this version: carry over the token older versions kept in
+      // VS Code's secret storage, so the Chrome extension stays approved.
+      const legacy = await context.secrets.get(LEGACY_TOKEN_KEY);
+      token = await ensureToken(legacy);
+      if (legacy) await context.secrets.delete(LEGACY_TOKEN_KEY);
     }
-    const created = crypto.randomBytes(32).toString('hex');
-    knownToken = created;
-    await context.secrets.store(TOKEN_KEY, created);
-    // Another window may have stored one at the same moment; use whichever won.
-    knownToken = (await context.secrets.get(TOKEN_KEY)) ?? created;
-    return knownToken;
+    knownToken = token;
+    return token;
   }
 
   let link: Link | undefined;
   let playlists: PlaylistsState = {
     // Older versions cached their own "Liked Music" entry; it is added fresh below.
-    items: toPlaylists(context.globalState.get(PLAYLISTS_KEY)).filter(
+    items: toPlaylists(context.globalState.get(PLAYLISTS_KEY), t('Untitled playlist')).filter(
       (item) => !(item.id === LIKED_PLAYLIST_ID && !item.thumbnail && !item.subtitle),
     ),
     loading: false,
@@ -72,7 +74,7 @@ export function activate(context: vscode.ExtensionContext): void {
     playlists = { ...playlists, loading: true, error: null };
     view.postPlaylists(shownPlaylists());
     try {
-      const items = toPlaylists(await link.send('getPlaylists'));
+      const items = toPlaylists(await link.send('getPlaylists'), t('Untitled playlist'));
       playlists = { items, loading: false, error: null };
       await context.globalState.update(PLAYLISTS_KEY, items);
     } catch (error) {
@@ -208,8 +210,10 @@ export function activate(context: vscode.ExtensionContext): void {
         { modal: true },
         reset,
       );
-      // Deleting the secret restarts the connection in every window (see onDidChange below).
-      if (choice === reset) await context.secrets.delete(TOKEN_KEY);
+      if (choice !== reset) return;
+      // Other windows and the terminal app notice the new file and reconnect too.
+      knownToken = await resetToken();
+      startLink();
     },
     'bside.ctx.play': (arg) => {
       if (!arg) return;
@@ -257,15 +261,16 @@ export function activate(context: vscode.ExtensionContext): void {
         statusBar.relocalize();
       }
     }),
-    context.secrets.onDidChange(async (event) => {
-      if (event.key !== TOKEN_KEY) return;
-      // Restart only when the secret really changed under us (a reset, here or
-      // in another window), which drops the Chrome extension until re-approved.
-      const now = await context.secrets.get(TOKEN_KEY);
-      if (now === knownToken) return;
-      knownToken = now;
-      startLink();
-    }),
+    {
+      // Restart when the token was replaced somewhere else (another window, the
+      // terminal app), which drops the Chrome extension until it is approved again.
+      dispose: watchToken(async () => {
+        const now = await readToken();
+        if (now === knownToken) return;
+        knownToken = now;
+        startLink();
+      }),
+    },
     { dispose: () => link?.dispose() },
   );
 
@@ -276,38 +281,8 @@ export function deactivate(): void {
   /* everything is released through context.subscriptions */
 }
 
-function text(value: unknown, max = 300): string {
-  return typeof value === 'string' ? value.slice(0, max) : '';
-}
-
-function toPlaylists(data: unknown): Playlist[] {
-  if (!Array.isArray(data)) return [];
-  const out: Playlist[] = [];
-  for (const raw of data.slice(0, 300)) {
-    if (!raw || typeof raw !== 'object') continue;
-    const p = raw as Record<string, unknown>;
-    const id = text(p.id, 128);
-    if (!id) continue;
-    out.push({ id, title: text(p.title) || t('Untitled playlist'), subtitle: text(p.subtitle), thumbnail: httpsUrl(p.thumbnail) });
-  }
-  return out;
-}
-
 /** "Liked Music" always exists in YouTube Music, so it is listed even before the library loads. */
 function withLiked(items: Playlist[]): Playlist[] {
   if (items.some((item) => item.id === LIKED_PLAYLIST_ID)) return items;
   return [{ id: LIKED_PLAYLIST_ID, title: t('Liked Music'), subtitle: '', thumbnail: null }, ...items];
-}
-
-function toSearchResults(data: unknown): SearchResult[] {
-  if (!Array.isArray(data)) return [];
-  const out: SearchResult[] = [];
-  for (const raw of data.slice(0, 50)) {
-    if (!raw || typeof raw !== 'object') continue;
-    const r = raw as Record<string, unknown>;
-    const videoId = text(r.videoId, 64);
-    if (!videoId) continue;
-    out.push({ videoId, title: text(r.title), subtitle: text(r.subtitle), thumbnail: httpsUrl(r.thumbnail) });
-  }
-  return out;
 }

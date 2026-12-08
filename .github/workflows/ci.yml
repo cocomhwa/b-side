@@ -11,19 +11,14 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: vscode-extension
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: vscode-extension/package-lock.json
       - run: npm ci
       - run: npm run typecheck
-      - run: npm run build
       - run: npm test
       - name: Syntax-check the Chrome extension
-        run: for file in ../chrome-extension/*.js; do node --check "$file"; done
+        run: for file in chrome-extension/*.js; do node --check "$file"; done

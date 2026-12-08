@@ -3,7 +3,7 @@
 import * as vscode from 'vscode';
 import * as crypto from 'crypto';
 import { uiLanguage } from './i18n';
-import { Playlist, Progress, SearchResult, Session } from './protocol';
+import { Playlist, Progress, SearchResult, Session } from '../../core/protocol';
 
 export interface PlaylistsState {
   items: Playlist[];

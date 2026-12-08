@@ -4,7 +4,9 @@
 
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import Module from 'node:module';
 import net from 'node:net';
 
@@ -35,6 +37,13 @@ async function waitFor(check, label, timeout = 4000) {
 // ------------------------------------------------------------ fake vscode
 
 const port = await freePort();
+
+// B-Side keeps its token in a config folder; give the test its own.
+process.env.BSIDE_CONFIG_DIR = mkdtempSync(join(tmpdir(), 'bside-test-'));
+const tokenFile = join(process.env.BSIDE_CONFIG_DIR, 'token');
+const savedToken = () => readFileSync(tokenFile, 'utf8').trim();
+// A version before 0.3 left its token in VS Code's secret storage.
+const LEGACY_TOKEN = 'ab'.repeat(32);
 const registered = new Map();
 const statusItems = [];
 const infoMessages = [];
@@ -86,7 +95,10 @@ const vscode = {
       infoMessages.push({ message, buttons });
       return answerPairing;
     },
-    showWarningMessage: async () => undefined,
+    showWarningMessage: async (message, options, ...buttons) => {
+      warnings.push({ message, buttons });
+      return answerWarning;
+    },
     showQuickPick: async (items, options) => {
       quickPicks.push({ items: JSON.parse(JSON.stringify(items)), options });
       return quickPickAnswer(items);
@@ -124,7 +136,9 @@ Module._load = function (request, ...rest) {
   return request === 'vscode' ? vscode : originalLoad.call(this, request, ...rest);
 };
 
-const secrets = new Map();
+const secrets = new Map([['bside.token', LEGACY_TOKEN]]);
+const warnings = [];
+let answerWarning;
 const secretsChanged = emitter();
 const globalState = new Map();
 const context = {
@@ -249,8 +263,13 @@ await step('a new Chrome extension triggers an approval prompt showing the code'
   await new Promise((resolve) => setTimeout(resolve, 150));
   assert.equal(bridge.closed, null, 'the first connection was dropped');
   assert.equal(infoMessages.filter((m) => m.message).length, 1, 'asked for approval more than once');
-  assert.equal(bridge.find('paired').token, secrets.get('bside.token'));
-  assert.match(secrets.get('bside.token'), /^[0-9a-f]{64}$/);
+  assert.equal(bridge.find('paired').token, savedToken());
+});
+
+await step('the token moves from VS Code storage to a private file, unchanged', async () => {
+  assert.equal(savedToken(), LEGACY_TOKEN, 'the Chrome extension would have to be approved again');
+  assert.equal(secrets.has('bside.token'), false, 'the old copy should be removed');
+  if (process.platform !== 'win32') assert.equal(statSync(tokenFile).mode & 0o777, 0o600, 'only the user may read the token');
 });
 
 await step('state reaches the sidebar and the status bar; playlists are fetched once', async () => {
@@ -388,8 +407,13 @@ await step('search results come back to the sidebar', async () => {
 });
 
 await step('resetting the connection forces a new approval', async () => {
-  const oldToken = secrets.get('bside.token');
-  await context.secrets.delete('bside.token'); // what the reset command does after confirmation
+  const oldToken = savedToken();
+  answerWarning = undefined; // closing the confirmation changes nothing
+  await registered.get('bside.resetPairing')();
+  assert.equal(savedToken(), oldToken);
+  answerWarning = 'Reset';
+  await registered.get('bside.resetPairing')();
+  assert.deepEqual(warnings.at(-1).buttons, ['Reset']);
   await waitFor(() => bridge.closed !== null, 'old connection dropped');
   answerPairing = 'Deny';
   const again = await (async () => {
@@ -404,7 +428,8 @@ await step('resetting the connection forces a new approval', async () => {
   })();
   assert.equal(again.find('welcome'), undefined, 'old token must not be accepted');
   await waitFor(() => again.find('denied'), 'denied');
-  assert.notEqual(secrets.get('bside.token'), oldToken);
+  assert.notEqual(savedToken(), oldToken);
+  assert.match(savedToken(), /^[0-9a-f]{64}$/);
 });
 
 for (const item of context.subscriptions) item.dispose();
