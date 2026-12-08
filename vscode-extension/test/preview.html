@@ -1,0 +1,171 @@
+<!doctype html>
+<!--
+  Shows the sidebar UI in a normal browser with sample data, for checking the
+  layout without starting VS Code. Serve the vscode-extension folder and open
+  /test/preview.html?state=playing  (playing | empty | waiting | pairing | search | limited)
+  Add &theme=light for a light theme.
+-->
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <title>Sidebar preview</title>
+    <style>
+      :root {
+        --vscode-font-family: -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', sans-serif;
+        --vscode-font-size: 13px;
+        --vscode-editor-font-family: Menlo, monospace;
+        --vscode-foreground: #cccccc;
+        --vscode-descriptionForeground: #9d9d9d;
+        --vscode-sideBar-background: #181818;
+        --vscode-sideBarSectionHeader-border: #2b2b2b;
+        --vscode-list-hoverBackground: #2a2d2e;
+        --vscode-list-inactiveSelectionBackground: #37373d;
+        --vscode-button-background: #0078d4;
+        --vscode-button-foreground: #ffffff;
+        --vscode-button-hoverBackground: #026ec1;
+        --vscode-button-secondaryBackground: #313131;
+        --vscode-button-secondaryForeground: #cccccc;
+        --vscode-button-secondaryHoverBackground: #3c3c3c;
+        --vscode-input-background: #313131;
+        --vscode-input-foreground: #cccccc;
+        --vscode-input-border: #3c3c3c;
+        --vscode-input-placeholderForeground: #989898;
+        --vscode-focusBorder: #0078d4;
+        --vscode-textLink-foreground: #4daafc;
+        --vscode-charts-red: #f14c4c;
+        --vscode-editorWarning-foreground: #cca700;
+        --vscode-textCodeBlock-background: #2b2b2b;
+      }
+      :root.light {
+        --vscode-foreground: #3b3b3b;
+        --vscode-descriptionForeground: #6f6f6f;
+        --vscode-sideBar-background: #f8f8f8;
+        --vscode-sideBarSectionHeader-border: #e5e5e5;
+        --vscode-list-hoverBackground: #f2f2f2;
+        --vscode-list-inactiveSelectionBackground: #e4e6f1;
+        --vscode-button-background: #005fb8;
+        --vscode-button-hoverBackground: #0258a8;
+        --vscode-button-secondaryBackground: #e5e5e5;
+        --vscode-button-secondaryForeground: #3b3b3b;
+        --vscode-button-secondaryHoverBackground: #cccccc;
+        --vscode-input-background: #ffffff;
+        --vscode-input-foreground: #3b3b3b;
+        --vscode-input-border: #cecece;
+        --vscode-input-placeholderForeground: #767676;
+        --vscode-focusBorder: #005fb8;
+        --vscode-textLink-foreground: #005fb8;
+        --vscode-charts-red: #e51400;
+        --vscode-editorWarning-foreground: #bf8803;
+        --vscode-textCodeBlock-background: #ececec;
+      }
+      html {
+        background: #0f0f0f;
+      }
+      :root.light html,
+      html.light {
+        background: #dddddd;
+      }
+      body {
+        width: 300px;
+        min-height: 100vh;
+        margin: 0 auto !important;
+        background: var(--vscode-sideBar-background);
+      }
+    </style>
+    <link rel="stylesheet" href="../media/main.css" />
+  </head>
+  <body>
+    <div id="app"></div>
+    <script>
+      const params = new URLSearchParams(location.search);
+      const stateName = params.get('state') || 'playing';
+      if (params.get('theme') === 'light') document.documentElement.classList.add('light');
+
+      const art = (color) =>
+        'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96"><rect width="96" height="96" fill="${color}"/></svg>`);
+
+      const queue = [
+        ['이전에 들은 곡', '어제의 밴드', '3:02', '#555'],
+        ['새벽 코딩', '파란 고양이 밴드', '3:41', '#7F77DD'],
+        ['세미콜론의 밤', '루프 앤 브레이크', '4:02', '#1D9E75'],
+        ['머지 컨플릭트 블루스 (feat. 아주 긴 이름을 가진 피처링 아티스트)', '리베이스', '2:58', '#D85A30'],
+        ['타입 에러', '컴파일러스', '3:33', '#378ADD'],
+        ['디버그 왈츠', '스택 트레이스', '3:15', '#D4537E'],
+        ['널 포인터', '세그폴트', '2:47', '#BA7517'],
+        ['리팩터링', '클린 코더스', '4:20', '#639922'],
+      ].map(([title, artist, duration, color], index) => ({
+        index,
+        videoId: 'vid' + index,
+        title,
+        artist,
+        duration,
+        thumbnail: art(color),
+        selected: index === 1,
+        automix: index >= 5,
+      }));
+
+      const player = {
+        track: { videoId: 'vid1', title: '새벽 코딩', artist: '파란 고양이 밴드', album: '야간 작업', thumbnail: art('#7F77DD'), durationSec: 221, likeStatus: 'LIKE' },
+        playing: true,
+        buffering: false,
+        adPlaying: false,
+        positionSec: 84,
+        volume: 65,
+        muted: false,
+        repeat: 'ALL',
+        queue,
+        playlistId: 'PL1',
+        source: { hook: true, store: true },
+      };
+
+      const playlists = {
+        items: [
+          { id: 'LM', title: '좋아요 표시한 음악', subtitle: '', thumbnail: null },
+          { id: 'PL1', title: '코딩할 때 듣는 로파이', subtitle: '곡 42개', thumbnail: art('#534AB7') },
+          { id: 'PL2', title: '집중 모드', subtitle: '곡 18개', thumbnail: art('#0F6E56') },
+        ],
+        loading: false,
+        error: null,
+      };
+
+      const sessions = {
+        playing: { link: 'connected', pairingCode: null, player, error: null },
+        limited: { link: 'connected', pairingCode: null, player: { ...player, source: { hook: false, store: false } }, error: null },
+        empty: { link: 'connected', pairingCode: null, player: { ...player, track: null, playing: false, queue: [] }, error: null },
+        search: { link: 'connected', pairingCode: null, player, error: null },
+        waiting: { link: 'waiting', pairingCode: null, player: null, error: null },
+        pairing: { link: 'pairing', pairingCode: '4827', player: null, error: null },
+        error: { link: 'error', pairingCode: null, player: null, error: '포트 47821을 다른 프로그램이 사용 중입니다.' },
+      };
+
+      const sent = [];
+      window.__sent = sent;
+      const push = (message) => window.postMessage(message, '*');
+
+      window.acquireVsCodeApi = () => ({
+        getState: () => null,
+        setState: () => undefined,
+        postMessage: (message) => {
+          sent.push(message);
+          if (message.type === 'ready') {
+            push({ type: 'config', config: { queuePreviewCount: 5 } });
+            push({ type: 'session', session: sessions[stateName] || sessions.playing });
+            push({ type: 'playlists', playlists });
+            if (stateName === 'search') push({ type: 'focusSearch' });
+          }
+          if (message.type === 'search') {
+            push({
+              type: 'searchResults',
+              requestId: message.requestId,
+              items: [
+                { videoId: 's1', title: '검색된 노래', subtitle: '노래 • 어떤 가수 • 3:10', thumbnail: art('#993556') },
+                { videoId: 's2', title: '또 다른 노래', subtitle: '동영상 • 다른 가수 • 4:05', thumbnail: art('#185FA5') },
+              ],
+            });
+          }
+        },
+      });
+    </script>
+    <script src="../media/main.js"></script>
+  </body>
+</html>

@@ -1,0 +1,270 @@
+{
+  "name": "ytm-sidebar",
+  "displayName": "YouTube Music Sidebar",
+  "description": "Chrome에서 실행 중인 YouTube Music을 VS Code 사이드바에서 조작합니다.",
+  "version": "0.1.0",
+  "publisher": "local",
+  "private": true,
+  "license": "GPL-3.0-only",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/cocomhwa/ytm-sidebar.git"
+  },
+  "bugs": {
+    "url": "https://github.com/cocomhwa/ytm-sidebar/issues"
+  },
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "ytm",
+          "title": "YouTube Music",
+          "icon": "media/activity.svg"
+        }
+      ]
+    },
+    "views": {
+      "ytm": [
+        {
+          "type": "webview",
+          "id": "ytm.player",
+          "name": "플레이어"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "ytm.playPause",
+        "title": "재생/일시정지",
+        "category": "YouTube Music"
+      },
+      {
+        "command": "ytm.next",
+        "title": "다음 곡",
+        "category": "YouTube Music"
+      },
+      {
+        "command": "ytm.previous",
+        "title": "이전 곡",
+        "category": "YouTube Music"
+      },
+      {
+        "command": "ytm.toggleLike",
+        "title": "좋아요 전환",
+        "category": "YouTube Music"
+      },
+      {
+        "command": "ytm.volumeUp",
+        "title": "볼륨 올리기",
+        "category": "YouTube Music"
+      },
+      {
+        "command": "ytm.volumeDown",
+        "title": "볼륨 내리기",
+        "category": "YouTube Music"
+      },
+      {
+        "command": "ytm.toggleMute",
+        "title": "음소거 전환",
+        "category": "YouTube Music"
+      },
+      {
+        "command": "ytm.shuffle",
+        "title": "큐 셔플",
+        "category": "YouTube Music"
+      },
+      {
+        "command": "ytm.cycleRepeat",
+        "title": "반복 모드 전환",
+        "category": "YouTube Music"
+      },
+      {
+        "command": "ytm.search",
+        "title": "노래 검색",
+        "category": "YouTube Music",
+        "icon": "$(search)"
+      },
+      {
+        "command": "ytm.refresh",
+        "title": "새로고침",
+        "category": "YouTube Music",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "ytm.openApp",
+        "title": "YouTube Music 앱 열기",
+        "category": "YouTube Music"
+      },
+      {
+        "command": "ytm.copyLink",
+        "title": "현재 곡 링크 복사",
+        "category": "YouTube Music"
+      },
+      {
+        "command": "ytm.resetPairing",
+        "title": "Chrome 확장 프로그램 연결 초기화",
+        "category": "YouTube Music"
+      },
+      {
+        "command": "ytm.showLog",
+        "title": "로그 보기",
+        "category": "YouTube Music"
+      },
+      {
+        "command": "ytm.ctx.play",
+        "title": "지금 재생"
+      },
+      {
+        "command": "ytm.ctx.playNext",
+        "title": "다음에 재생"
+      },
+      {
+        "command": "ytm.ctx.addToQueue",
+        "title": "큐 맨 뒤에 추가"
+      },
+      {
+        "command": "ytm.ctx.removeFromQueue",
+        "title": "큐에서 삭제"
+      },
+      {
+        "command": "ytm.ctx.copyLink",
+        "title": "링크 복사"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "ytm.search",
+          "when": "view == ytm.player",
+          "group": "navigation@1"
+        },
+        {
+          "command": "ytm.refresh",
+          "when": "view == ytm.player",
+          "group": "navigation@2"
+        },
+        {
+          "command": "ytm.openApp",
+          "when": "view == ytm.player",
+          "group": "1_app@1"
+        },
+        {
+          "command": "ytm.copyLink",
+          "when": "view == ytm.player",
+          "group": "1_app@2"
+        },
+        {
+          "command": "ytm.resetPairing",
+          "when": "view == ytm.player",
+          "group": "2_conn@1"
+        },
+        {
+          "command": "ytm.showLog",
+          "when": "view == ytm.player",
+          "group": "2_conn@2"
+        }
+      ],
+      "webview/context": [
+        {
+          "command": "ytm.ctx.play",
+          "when": "webviewId == 'ytm.player' && webviewSection =~ /^(queueItem|automixItem|searchItem|playlist)$/",
+          "group": "1_play@1"
+        },
+        {
+          "command": "ytm.ctx.playNext",
+          "when": "webviewId == 'ytm.player' && webviewSection == 'searchItem'",
+          "group": "1_play@2"
+        },
+        {
+          "command": "ytm.ctx.addToQueue",
+          "when": "webviewId == 'ytm.player' && webviewSection == 'searchItem'",
+          "group": "1_play@3"
+        },
+        {
+          "command": "ytm.ctx.removeFromQueue",
+          "when": "webviewId == 'ytm.player' && webviewSection == 'queueItem'",
+          "group": "2_edit@1"
+        },
+        {
+          "command": "ytm.ctx.copyLink",
+          "when": "webviewId == 'ytm.player' && webviewSection =~ /^(queueItem|automixItem|searchItem|playlist|now)$/",
+          "group": "3_share@1"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "ytm.ctx.play",
+          "when": "false"
+        },
+        {
+          "command": "ytm.ctx.playNext",
+          "when": "false"
+        },
+        {
+          "command": "ytm.ctx.addToQueue",
+          "when": "false"
+        },
+        {
+          "command": "ytm.ctx.removeFromQueue",
+          "when": "false"
+        },
+        {
+          "command": "ytm.ctx.copyLink",
+          "when": "false"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "YouTube Music Sidebar",
+      "properties": {
+        "ytmSidebar.port": {
+          "type": "number",
+          "default": 47821,
+          "minimum": 1024,
+          "maximum": 65535,
+          "description": "Chrome 확장 프로그램과 통신하는 로컬 포트입니다. 바꾸면 Chrome 확장 프로그램 팝업에서도 같은 값으로 맞춰야 합니다."
+        },
+        "ytmSidebar.statusBar": {
+          "type": "boolean",
+          "default": true,
+          "description": "하단 상태바에 현재 곡과 재생 버튼을 표시합니다."
+        },
+        "ytmSidebar.queuePreviewCount": {
+          "type": "number",
+          "default": 5,
+          "minimum": 1,
+          "maximum": 50,
+          "description": "'다음 곡' 목록에서 '더 보기'를 누르기 전에 보여줄 곡 수입니다."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node esbuild.mjs",
+    "watch": "node esbuild.mjs --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "node test/hub.test.mjs && node test/activate.test.mjs && node ../tools/test-inject.mjs",
+    "package": "npm run build && vsce package --no-dependencies"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.0",
+    "@types/vscode": "^1.90.0",
+    "@types/ws": "^8.5.12",
+    "@vscode/vsce": "^3.2.0",
+    "esbuild": "^0.24.0",
+    "typescript": "^5.6.0"
+  }
+}

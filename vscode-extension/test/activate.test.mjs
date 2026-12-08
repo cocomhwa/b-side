@@ -1,0 +1,304 @@
+// Loads the built extension with a stand-in for the `vscode` module and walks
+// through a real session: activate, approve the Chrome extension, receive
+// state, drive the sidebar. Run with: npm run build && npm test
+
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
+import Module from 'node:module';
+import net from 'node:net';
+
+const require = createRequire(import.meta.url);
+const { WebSocket } = require('ws');
+const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+
+function freePort() {
+  return new Promise((resolve) => {
+    const server = net.createServer();
+    server.listen(0, '127.0.0.1', () => {
+      const { port } = server.address();
+      server.close(() => resolve(port));
+    });
+  });
+}
+
+async function waitFor(check, label, timeout = 4000) {
+  const start = Date.now();
+  for (;;) {
+    const value = check();
+    if (value) return value;
+    if (Date.now() - start > timeout) throw new Error(`timed out waiting for: ${label}`);
+    await new Promise((resolve) => setTimeout(resolve, 15));
+  }
+}
+
+// ------------------------------------------------------------ fake vscode
+
+const port = await freePort();
+const registered = new Map();
+const statusItems = [];
+const infoMessages = [];
+const executed = [];
+let clipboard = '';
+let answerPairing = '허용';
+let provider = null;
+let providerOptions = null;
+
+const emitter = () => {
+  const listeners = [];
+  const event = (fn) => {
+    listeners.push(fn);
+    return { dispose() {} };
+  };
+  event.fire = (value) => listeners.forEach((fn) => fn(value));
+  return event;
+};
+
+const Uri = {
+  parse: (value) => ({ toString: () => value, path: value }),
+  joinPath: (base, ...parts) => Uri.parse([base.path, ...parts].join('/')),
+};
+
+const vscode = {
+  Uri,
+  StatusBarAlignment: { Left: 1, Right: 2 },
+  window: {
+    state: { focused: true },
+    createOutputChannel: () => ({ appendLine() {}, show() {}, dispose() {} }),
+    createStatusBarItem: () => {
+      const item = { text: '', tooltip: '', command: '', visible: false, show() { this.visible = true; }, hide() { this.visible = false; }, dispose() {} };
+      statusItems.push(item);
+      return item;
+    },
+    registerWebviewViewProvider: (id, instance, options) => {
+      provider = instance;
+      providerOptions = { id, options };
+      return { dispose() {} };
+    },
+    showInformationMessage: async (message, ...buttons) => {
+      infoMessages.push({ message, buttons });
+      return answerPairing;
+    },
+    showWarningMessage: async () => undefined,
+    setStatusBarMessage: (message) => infoMessages.push({ status: message }),
+  },
+  workspace: {
+    getConfiguration: () => ({ get: (key, fallback) => (key === 'port' ? port : fallback) }),
+    onDidChangeConfiguration: () => ({ dispose() {} }),
+  },
+  commands: {
+    registerCommand: (id, handler) => {
+      registered.set(id, handler);
+      return { dispose() {} };
+    },
+    executeCommand: async (id, ...args) => executed.push([id, ...args]),
+  },
+  env: {
+    clipboard: { writeText: async (value) => (clipboard = value) },
+    openExternal: async () => true,
+  },
+};
+
+const originalLoad = Module._load;
+Module._load = function (request, ...rest) {
+  return request === 'vscode' ? vscode : originalLoad.call(this, request, ...rest);
+};
+
+const secrets = new Map();
+const secretsChanged = emitter();
+const globalState = new Map();
+const context = {
+  subscriptions: [],
+  extensionUri: Uri.parse('/ext'),
+  secrets: {
+    get: async (key) => secrets.get(key),
+    store: async (key, value) => {
+      secrets.set(key, value);
+      secretsChanged.fire({ key }); // VS Code reports our own writes too
+    },
+    delete: async (key) => {
+      secrets.delete(key);
+      secretsChanged.fire({ key });
+    },
+    onDidChange: secretsChanged,
+  },
+  globalState: { get: (key) => globalState.get(key), update: async (key, value) => void globalState.set(key, value) },
+};
+
+// ---------------------------------------------------------------- helpers
+
+function fakeBridge(token) {
+  const ws = new WebSocket(`ws://127.0.0.1:${port}`, { origin: 'chrome-extension://abcdefghijklmnop' });
+  const bridge = { ws, messages: [], closed: null };
+  ws.on('open', () => ws.send(JSON.stringify({ type: 'hello', role: 'bridge', token, version: 'test' })));
+  ws.on('message', (raw) => {
+    const message = JSON.parse(raw.toString());
+    bridge.messages.push(message);
+    // Answer commands the way the page script would.
+    if (message.type === 'cmd') {
+      const data = message.name === 'getPlaylists' ? [{ id: 'PLabc', title: '코딩할 때', subtitle: '곡 42개', thumbnail: 'https://yt3.ggpht.com/p' }] : null;
+      ws.send(JSON.stringify({ type: 'result', id: message.id, ok: true, data }));
+    }
+  });
+  ws.on('close', (code) => (bridge.closed = code));
+  ws.on('error', () => undefined);
+  bridge.find = (type) => bridge.messages.find((m) => m.type === type);
+  bridge.command = (name) => bridge.messages.find((m) => m.type === 'cmd' && m.name === name);
+  bridge.send = (message) => ws.send(JSON.stringify(message));
+  return bridge;
+}
+
+const state = {
+  track: { videoId: 'abc123', title: '새벽 코딩 $(flame)', artist: '파란 고양이 밴드', album: '야간 작업', thumbnail: 'https://lh3.googleusercontent.com/a', durationSec: 221, likeStatus: 'LIKE' },
+  playing: true,
+  buffering: false,
+  adPlaying: false,
+  positionSec: 10,
+  volume: 65,
+  muted: false,
+  repeat: 'NONE',
+  queue: [{ index: 0, videoId: 'abc123', title: '새벽 코딩', artist: '파란 고양이 밴드', duration: '3:41', thumbnail: null, selected: true, automix: false }],
+  playlistId: 'PL1',
+  source: { hook: true, store: true },
+};
+
+const results = [];
+async function step(name, fn) {
+  try {
+    await fn();
+    results.push(`ok    ${name}`);
+  } catch (error) {
+    results.push(`FAIL  ${name}\n      ${error.message}`);
+    process.exitCode = 1;
+  }
+}
+
+// ------------------------------------------------------------------ tests
+
+const extension = require('../dist/extension.js');
+let bridge;
+const webviewPosts = [];
+let toExtension = null;
+
+await step('activates and registers every command the manifest declares', async () => {
+  extension.activate(context);
+  const declared = manifest.contributes.commands.map((c) => c.command).sort();
+  assert.deepEqual([...registered.keys()].sort(), declared);
+  assert.equal(providerOptions.id, manifest.contributes.views.ytm[0].id);
+});
+
+await step('every menu entry points at a declared command', () => {
+  const declared = new Set(manifest.contributes.commands.map((c) => c.command));
+  for (const entries of Object.values(manifest.contributes.menus)) {
+    for (const entry of entries) assert.ok(declared.has(entry.command), entry.command);
+  }
+});
+
+await step('the sidebar page allows only its own script and artwork hosts', async () => {
+  const webview = {
+    options: null,
+    html: '',
+    cspSource: 'vscode-resource:',
+    asWebviewUri: (uri) => `vscode-resource:${uri.path}`,
+    onDidReceiveMessage: (fn) => (toExtension = fn),
+    postMessage: async (message) => webviewPosts.push(JSON.parse(JSON.stringify(message))),
+  };
+  provider.resolveWebviewView({ webview, visible: true, onDidDispose: () => undefined });
+  const csp = webview.html.match(/Content-Security-Policy" content="([^"]+)"/)[1];
+  assert.match(csp, /default-src 'none'/);
+  assert.match(csp, /script-src 'nonce-[A-Za-z0-9+/=]+'$|script-src 'nonce-[A-Za-z0-9+/=]+';/);
+  assert.ok(!csp.includes('unsafe-inline') && !csp.includes('unsafe-eval'));
+  assert.ok(!/img-src[^;]*\*(?!\.)/.test(csp), 'no bare wildcard for images');
+  assert.deepEqual(webview.options.localResourceRoots.map((u) => u.path), ['/ext/media']);
+});
+
+await step('the sidebar gets the current session when it loads', async () => {
+  toExtension({ type: 'ready' });
+  const session = await waitFor(() => webviewPosts.find((m) => m.type === 'session'), 'session post');
+  assert.ok(['starting', 'waiting'].includes(session.session.link));
+  assert.ok(webviewPosts.find((m) => m.type === 'playlists').playlists.items.some((p) => p.id === 'LM'));
+});
+
+await step('a new Chrome extension triggers an approval prompt showing the code', async () => {
+  bridge = fakeBridge(null);
+  const pair = await waitFor(() => bridge.find('pair'), 'pair');
+  const prompt = await waitFor(() => infoMessages.find((m) => m.message && m.message.includes(pair.code)), 'prompt');
+  assert.deepEqual(prompt.buttons, ['허용', '거부']);
+  await waitFor(() => bridge.find('welcome'), 'welcome');
+  // Creating the token for the first time must not restart the connection.
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  assert.equal(bridge.closed, null, 'the first connection was dropped');
+  assert.equal(infoMessages.filter((m) => m.message).length, 1, 'asked for approval more than once');
+  assert.equal(bridge.find('paired').token, secrets.get('ytm.token'));
+  assert.match(secrets.get('ytm.token'), /^[0-9a-f]{64}$/);
+});
+
+await step('state reaches the sidebar and the status bar; playlists are fetched once', async () => {
+  bridge.send({ type: 'state', state });
+  await waitFor(() => webviewPosts.find((m) => m.type === 'session' && m.session.player), 'player in sidebar');
+  const title = await waitFor(() => statusItems.find((i) => i.text.includes('새벽 코딩')), 'status bar title');
+  assert.ok(title.visible);
+  assert.ok(!title.text.includes('$(flame)'), 'song titles cannot inject status bar icons');
+  assert.equal(statusItems.find((i) => i.command === 'ytm.playPause').text, '$(debug-pause)');
+  await waitFor(() => bridge.command('getPlaylists'), 'getPlaylists');
+  const lists = await waitFor(() => webviewPosts.find((m) => m.type === 'playlists' && m.playlists.items.length === 2), 'playlists');
+  assert.deepEqual(lists.playlists.items.map((p) => p.id), ['LM', 'PLabc']);
+});
+
+await step('sidebar commands are forwarded; anything not on the list is dropped', async () => {
+  toExtension({ type: 'cmd', name: 'playPause', args: null });
+  toExtension({ type: 'cmd', name: 'queueRemove', args: { index: 0 } }); // menu-only, not allowed from the page
+  toExtension({ type: 'cmd', name: 'eval', args: 'x' });
+  toExtension({ type: 'cmd', name: 'seek', args: { positionSec: 30 } });
+  await waitFor(() => bridge.command('seek'), 'seek');
+  assert.ok(bridge.command('playPause'));
+  assert.equal(bridge.command('queueRemove'), undefined);
+  assert.equal(bridge.command('eval'), undefined);
+});
+
+await step('palette and menu commands work', async () => {
+  registered.get('ytm.next')();
+  registered.get('ytm.volumeUp')();
+  registered.get('ytm.ctx.removeFromQueue')({ webviewSection: 'queueItem', index: 0 });
+  registered.get('ytm.ctx.play')({ webviewSection: 'playlist', playlistId: 'PLabc' });
+  await waitFor(() => bridge.command('playVideo'), 'playVideo');
+  assert.ok(bridge.command('next'));
+  assert.deepEqual(bridge.command('volumeBy').args, { delta: 10 });
+  assert.deepEqual(bridge.command('queueRemove').args, { index: 0 });
+  assert.deepEqual(bridge.command('playVideo').args, { playlistId: 'PLabc' });
+  await registered.get('ytm.copyLink')();
+  assert.equal(clipboard, 'https://music.youtube.com/watch?v=abc123');
+  await registered.get('ytm.ctx.copyLink')({ webviewSection: 'playlist', playlistId: 'PLabc' });
+  assert.equal(clipboard, 'https://music.youtube.com/playlist?list=PLabc');
+});
+
+await step('search results come back to the sidebar', async () => {
+  toExtension({ type: 'search', query: 'hello', requestId: 7 });
+  const reply = await waitFor(() => webviewPosts.find((m) => m.type === 'searchResults'), 'search reply');
+  assert.equal(reply.requestId, 7);
+  assert.deepEqual(reply.items, []);
+});
+
+await step('resetting the connection forces a new approval', async () => {
+  const oldToken = secrets.get('ytm.token');
+  await context.secrets.delete('ytm.token'); // what the reset command does after confirmation
+  await waitFor(() => bridge.closed !== null, 'old connection dropped');
+  answerPairing = '거부';
+  const again = await (async () => {
+    // The port is briefly busy while the old listener shuts down.
+    for (let i = 0; i < 40; i++) {
+      const candidate = fakeBridge(oldToken);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      if (candidate.find('pair') || candidate.find('welcome')) return candidate;
+      candidate.ws.terminate();
+    }
+    throw new Error('could not reconnect');
+  })();
+  assert.equal(again.find('welcome'), undefined, 'old token must not be accepted');
+  await waitFor(() => again.find('denied'), 'denied');
+  assert.notEqual(secrets.get('ytm.token'), oldToken);
+});
+
+for (const item of context.subscriptions) item.dispose();
+console.log(results.join('\n'));
+setTimeout(() => process.exit(process.exitCode ?? 0), 100);

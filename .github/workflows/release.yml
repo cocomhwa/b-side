@@ -1,0 +1,59 @@
+name: Release
+
+# Pushing a tag like v0.1.0 builds both extensions and attaches them to a
+# GitHub release.
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: vscode-extension/package-lock.json
+
+      - name: Check that the tag matches both version numbers
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="${TAG#v}"
+          vscode_version="$(node -p "require('./vscode-extension/package.json').version")"
+          chrome_version="$(node -p "require('./chrome-extension/manifest.json').version")"
+          if [ "$version" != "$vscode_version" ] || [ "$version" != "$chrome_version" ]; then
+            echo "Tag $TAG does not match vscode-extension ($vscode_version) and chrome-extension ($chrome_version)." >&2
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Build and test
+        working-directory: vscode-extension
+        run: |
+          npm ci
+          npm run typecheck
+          npm run build
+          npm test
+
+      - name: Package the VS Code extension
+        working-directory: vscode-extension
+        run: npm run package
+
+      - name: Package the Chrome extension
+        run: |
+          mkdir -p release
+          cp vscode-extension/*.vsix release/
+          (cd chrome-extension && zip -r "../release/chrome-extension-$VERSION.zip" .)
+
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" release/* --title "$TAG" --generate-notes

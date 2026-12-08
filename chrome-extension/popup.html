@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <h1>YouTube Music Sidebar</h1>
+
+    <div class="status">
+      <span id="dot" class="dot"></span>
+      <span id="headline">확인 중…</span>
+    </div>
+    <p id="detail" class="detail"></p>
+    <div id="code" class="code" hidden></div>
+    <p id="warning" class="warning" hidden></p>
+
+    <div class="row">
+      <label for="port">포트</label>
+      <input id="port" type="number" min="1024" max="65535" />
+      <button id="save">저장 후 다시 연결</button>
+    </div>
+    <p class="hint">VS Code 설정의 <code>ytmSidebar.port</code>와 같은 값이어야 합니다. 이 컴퓨터(127.0.0.1) 안에서만 통신합니다.</p>
+
+    <script src="popup.js"></script>
+  </body>
+</html>

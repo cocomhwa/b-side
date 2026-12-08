@@ -1,0 +1,10 @@
+src/**
+test/**
+out/**
+node_modules/**
+dist/**/*.map
+dist/link.js
+esbuild.mjs
+tsconfig.json
+.vscode/**
+**/*.ts
