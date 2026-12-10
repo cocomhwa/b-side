@@ -594,7 +594,7 @@ await step('the full-screen player runs in a real terminal: draws, takes keys, a
         [(out) => visible(out).includes('▶ Semicolon Nights'), '\x1b[<0;14;7M\x1b[<0;14;7m'],
         [() => chrome.commands.filter((c) => c.name === 'next').length === 2, '\x1b[<0;10;11M\x1b[<0;10;11m'],
         [() => chrome.commands.some((c) => c.name === 'playQueueIndex'), '/'],
-        [(out) => visible(out).includes('Search:'), 'found\r'],
+        [(out) => visible(out).includes('Search  '), 'found\r'],
         [(out) => visible(out).includes('Found Song'), '\r'],
         // f: the next filter (Songs). The playlist result disappears.
         [() => chrome.commands.some((c) => c.name === 'playVideo'), 'f'],
@@ -642,18 +642,18 @@ await step('the full-screen player runs in a real terminal: draws, takes keys, a
   assert.ok(!chrome.commands.slice(0, opened + 1).some((c) => c.name === 'playVideo' && c.args.playlistId), 'opening a playlist must not play it');
 });
 
-await step('in the full-screen player, L shows the lyrics: in place of the lists when narrow, beside them when wide, and remembered', async () => {
+await step('in the full-screen player, L shows the lyrics with the lists: above them when narrow, beside them when wide, and remembered', async () => {
   chrome = fakeChrome(port, { onCommand: controls });
   const lyricsDir = configFolder(port);
   const saved = () => JSON.parse(readFileSync(join(lyricsDir, 'config.json'), 'utf8')).lyrics;
   const after = (out, mark) => visible(out).slice(visible(out).lastIndexOf(mark));
   let narrow, wide;
   try {
-    // 90 columns: the lyrics take the lists' place; the wheel and End scroll them; L brings the lists back.
+    // 90 columns: the lyrics are a section above the lists; the wheel and End scroll them; L hides them again.
     narrow = await inTerminal(
       [
         [(out) => visible(out).includes('L lyrics'), 'L'],
-        [(out) => visible(out).includes('First line of the song') && visible(out).includes('L back to lists'), '\x1b[<65;20;12M'],
+        [(out) => after(out, 'First line of the song').includes('Up next') && after(out, 'First line of the song').includes('Playlists'), '\x1b[<65;20;12M'],
         [(out) => /4–\d+ of 46/.test(visible(out)), '\x1b[F'],
         [(out) => visible(out).includes('Source: LyricFind'), 'L'],
         [(out) => after(out, 'Source: LyricFind').includes('Up next'), 'q'],
@@ -680,6 +680,7 @@ await step('in the full-screen player, L shows the lyrics: in place of the lists
   chrome.stop();
   for (const run of [narrow, wide]) assert.equal(run.timedOut, false, `the player did not exit; last screen:\n${visible(run.output).slice(-600)}`);
   const text = visible(narrow.output);
+  assert.ok(after(narrow.output, 'First line of the song').includes('Lo-fi for Coding'), 'the lists must stay under the lyrics');
   assert.ok(text.includes('Second [2J line') && !narrow.output.includes('Second\x1b[2J'), 'an escape sequence in the lyrics reached the terminal');
   assert.ok(text.includes('마지막 줄'), 'End did not reach the last line');
   assert.equal(chrome.commands.filter((c) => c.name === 'getLyrics').length, 3, 'one request per run; nothing is asked while the lyrics are off');
@@ -737,6 +738,89 @@ await step('in the full-screen player: Browse and its pages, adding a song to a 
   assert.ok(!chrome.commands.some((c) => c.name === 'playVideo'), 'browsing must not start playback');
 });
 
+/** A click of the left button at that column and row (counted from 1): the press, then the release. */
+const click = (col, row) => `\x1b[<0;${col};${row}M\x1b[<0;${col};${row}m`;
+
+await step('the full-screen player can be used with the mouse alone: key hints, the menu, a song\'s ⋯, quitting', async () => {
+  chrome = fakeChrome(port, { onCommand: controls });
+  const fresh = configFolder(port);
+  let run;
+  try {
+    run = await inTerminal(
+      [
+        // "search" at the top opens the search box under it; a click on an empty place closes it again.
+        [(out) => visible(out).includes('Midnight Commit') && visible(out).includes('Lo-fi for Coding'), click(10, 1)],
+        [(out) => visible(out).includes('Search  '), click(40, 25)],
+        // "/ search" at the bottom opens it too; "esc cancel" closes it.
+        [(out) => visible(out).lastIndexOf('n next') > visible(out).lastIndexOf('Search  '), click(31, 30)],
+        [(out) => visible(out).lastIndexOf('Search  ') > visible(out).lastIndexOf('n next'), click(19, 30)],
+        // "menu" at the top lists what otherwise only has a key; its "Keys" line opens the help.
+        [(out) => visible(out).lastIndexOf('n next') > visible(out).lastIndexOf('Search  '), click(33, 1)],
+        // (The menu: Search, Browse, Show the lyrics, Turn autoplay off, Clear the queue, Reload, Keys, Quit, Close.)
+        [(out) => visible(out).includes('Reload'), click(10, 16)],
+        // A click anywhere closes the help.
+        [(out) => visible(out).includes('play / pause'), click(40, 15)],
+        // ⋯ at the end of the first upcoming song lists what can be done with it; "Remove from the queue" does that.
+        [(out) => visible(out).lastIndexOf('Up next') > visible(out).lastIndexOf('play / pause'), click(89, 10)],
+        [(out) => visible(out).includes('Remove from the queue'), click(10, 14)],
+        // Dragging the progress bar: press near its start, move to its middle, let go. Only letting go seeks.
+        [() => chrome.commands.some((c) => c.name === 'queueRemove'), '\x1b[<0;10;5M'],
+        [() => true, '\x1b[<32;30;5M\x1b[<32;46;6M', 300],
+        [() => true, '\x1b[<0;46;6m', 300],
+        // Dragging the volume bar, from its second column to its eighth.
+        [() => chrome.commands.some((c) => c.name === 'seek'), '\x1b[<0;53;7M'],
+        [() => true, '\x1b[<32;59;7M', 300],
+        [() => true, '\x1b[<0;59;7m', 300],
+        // The menu again, and "Quit".
+        [() => chrome.commands.some((c) => c.name === 'setVolume'), click(33, 1)],
+        [() => false, click(10, 17), 800],
+      ],
+      { dir: fresh },
+    );
+  } catch (error) {
+    chrome.stop();
+    if (error.code === 'ENOENT') return; // no python3 on this system
+    throw error;
+  }
+  chrome.stop();
+  const text = visible(run.output);
+  assert.equal(run.timedOut, false, `the player did not exit; last screen:\n${text.slice(-700)}`);
+  assert.equal(run.code, 0);
+  for (const expected of ['menu', 'Search  ', 'Reload', 'Turn autoplay off', 'Clear the queue', 'Show the lyrics', 'play / pause', 'Add to a playlist…', 'Remove from the queue', '⋯']) {
+    assert.ok(text.includes(expected), `never showed: ${expected}`);
+  }
+  assert.deepEqual(chrome.commands.find((c) => c.name === 'queueRemove'), { name: 'queueRemove', args: { index: 1 } }, 'the song whose ⋯ was clicked');
+  assert.ok(!chrome.commands.some((c) => c.name === 'find'), 'the search was cancelled, not run');
+  // The bar is 84 columns wide for a 221 second song; the button came up on its 43rd column.
+  const seeks = chrome.commands.filter((c) => c.name === 'seek');
+  assert.equal(seeks.length, 1, 'a drag seeks once, when the button comes up');
+  assert.ok(Math.abs(seeks[0].args.positionSec - (42.5 / 84) * 221) < 0.2, `the drag ended at ${seeks[0].args.positionSec}`);
+  assert.deepEqual(chrome.commands.filter((c) => c.name === 'setVolume').map((c) => c.args), [{ volume: 80 }], 'the volume bar was let go on its eighth column');
+  assert.ok(run.output.includes('\x1b[?1002h'), 'drags were not asked for');
+  assert.ok(run.output.lastIndexOf('\x1b[?1002l') > run.output.lastIndexOf('\x1b[?1002h'), 'drag reports were left on at exit');
+  assert.ok(!chrome.commands.some((c) => ['playQueueIndex', 'playVideo', 'next', 'playPause', 'setAutoplay', 'queueClear'].includes(c.name)), 'nothing was played or switched by these clicks');
+  assert.ok(run.output.lastIndexOf('\x1b[?1000l') > run.output.lastIndexOf('\x1b[?1000h'), 'mouse reports were left on at exit');
+});
+
+await step('in Rex, kitty or Ghostty the cover is drawn with kitty\'s protocol, and taken down on exit', async () => {
+  // The fake song has no picture, so nothing is fetched or drawn; what is checked is that the terminal is left clean.
+  chrome = fakeChrome(port, { onCommand: controls });
+  const fresh = configFolder(port);
+  let run;
+  try {
+    run = await inTerminal([[(out) => visible(out).includes('Midnight Commit'), 'q']], { dir: fresh, env: { TERM_PROGRAM: 'rex' } });
+  } catch (error) {
+    chrome.stop();
+    if (error.code === 'ENOENT') return;
+    throw error;
+  }
+  chrome.stop();
+  assert.equal(run.code, 0);
+  assert.ok(!run.output.includes('\x1b]1337'), 'the iTerm2 way is not used here');
+  assert.ok(!run.output.includes('\x1b_Ga=T'), 'a song without a picture draws none');
+  assert.ok(run.output.lastIndexOf('\x1b_Ga=d,d=A,q=2') > 0 && run.output.lastIndexOf('\x1b_Ga=d,d=A,q=2') < run.output.lastIndexOf('\x1b[?1049l'), 'pictures are taken down before leaving');
+});
+
 await step('in the full-screen player, approval needs an explicit y; other keys do not approve', async () => {
   const stranger = fakeChrome(port, { token: 'ee'.repeat(32) });
   const approved = () => stranger.messages.some((m) => m.type === 'paired');
@@ -745,6 +829,8 @@ await step('in the full-screen player, approval needs an explicit y; other keys 
     run = await inTerminal(
       [
         [(out) => visible(out).includes('y allow'), ' \rjx'], // space, enter and other keys: nothing happens
+        // Clicks do not approve either: on "y allow" at the bottom, and all over the middle of the screen.
+        [() => true, click(3, 30) + [5, 6, 7, 8, 9, 10, 11, 12].map((row) => click(41, row) + click(45, row)).join(''), 300],
         [() => false, 'n', 3000], // waits three seconds, during which nothing may be approved
         [() => stranger.messages.some((m) => m.type === 'denied'), 'q'],
       ],

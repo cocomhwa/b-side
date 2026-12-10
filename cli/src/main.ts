@@ -102,7 +102,7 @@ function helpText(t: Translate): string {
     ['--lang <en | ko>', t('Language for this run')],
     ['--no-color', t('No colours')],
     ['--no-mouse', t('Full-screen player: do not take mouse clicks')],
-    ['--art <on | off>', t('Full-screen player: show the cover picture (on by default in iTerm2)')],
+    ['--art <on | off>', t('Full-screen player: show the cover picture (on by default in iTerm2, WezTerm, kitty, Ghostty and Rex)')],
   ];
   const column = (rows: Array<[string, string]>) => rows.map(([left, right]) => `  ${left.padEnd(40)} ${right}`).join('\n');
   return [

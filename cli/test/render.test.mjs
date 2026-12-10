@@ -152,7 +152,7 @@ await step('every screen fits every terminal size, in both languages', () => {
 
 await step('the playing screen shows the song, the progress and the lists', () => {
   const text = app.render(screens.playing, { cols: 80, rows: 30, t: korean, paint: plain }).join('\n');
-  for (const expected of ['B-Side', '연결됨', '▶ 새벽 코딩', '파란 고양이 밴드 · 야간 작업', '1:24', '3:41', '<<   ||   >>   셔플   전체 반복   -   볼륨 65   +', '다음 곡 (5)', '세미콜론의 밤', '재생목록', '코딩할 때 듣는 로파이', 'space 재생/정지']) {
+  for (const expected of ['B-Side', '연결됨', '▶ 새벽 코딩', '파란 고양이 밴드 · 야간 작업', '1:24', '3:41', '<<   ||   >>   셔플   전체 반복   볼륨 65 ━━━━━━━───', '다음 곡 (5)', '세미콜론의 밤', '재생목록', '코딩할 때 듣는 로파이', 'space 재생/정지']) {
     assert.ok(text.includes(expected), `missing: ${expected}`);
   }
   assert.ok(!text.includes('이전 곡'), 'songs already played are not listed');
@@ -212,8 +212,16 @@ await step('clicks: the controls, the progress bar, and the heart', () => {
   assert.deepEqual(clickOn(screen, 'shuffle'), { type: 'shuffle' });
   assert.deepEqual(clickOn(screen, 'Repeat all', 4), { type: 'repeat' });
   assert.deepEqual(clickOn(screen, 'volume 65'), { type: 'mute' });
-  assert.deepEqual(clickOn(screen, '-   volume'), { type: 'volumeDown' });
-  assert.deepEqual(clickOn(screen, '+'), { type: 'volumeUp' });
+  // The volume bar: ten columns after the number, the first a tenth, the last full volume.
+  const controlsRow = screen.lines.findIndex((line) => line.includes('volume 65'));
+  const volumeAt = app.width(app.stripAnsi(screen.lines[controlsRow]).split('volume 65 ')[0]) + 'volume 65 '.length;
+  assert.match(app.stripAnsi(screen.lines[controlsRow]), /volume 65 ━{7}─{3}$/);
+  assert.deepEqual(app.actionAt(screen.hits, controlsRow, volumeAt), { type: 'volume', ratio: 0.1 });
+  assert.deepEqual(app.actionAt(screen.hits, controlsRow, volumeAt + 9), { type: 'volume', ratio: 1 });
+  assert.equal(app.actionAt(screen.hits, controlsRow, volumeAt + 10), null, 'right of the bar is not the bar');
+  // While it is dragged, the bar and the number show where the pointer is.
+  const dragged = app.stripAnsi(app.layout({ ...screens.playing, dragVolume: 20 }, { cols: 90, rows: 30, t: english, paint: plain }).lines[controlsRow]);
+  assert.match(dragged, /volume 20 ━{2}─{8}$/);
   assert.deepEqual(clickOn(screen, '▶ 새벽'), { type: 'toggle' });
   assert.deepEqual(clickOn(screen, '♥'), { type: 'like' });
 
@@ -227,9 +235,8 @@ await step('clicks: the controls, the progress bar, and the heart', () => {
   assert.ok(at(first).ratio < 0.02 && at(last).ratio > 0.98);
   assert.ok(Math.abs(at(Math.round((first + last) / 2)).ratio - 0.5) < 0.02);
   assert.equal(at(first - 1), null, 'left of the bar is not the bar');
-  // Nothing is clickable on empty lines or the keys line.
+  // Nothing is clickable on empty lines.
   assert.equal(app.actionAt(screen.hits, 1, 5), null);
-  assert.equal(app.actionAt(screen.hits, 29, 5), null);
 });
 
 await step('clicks: songs in the queue, playlists and their play mark, songs inside a playlist', () => {
@@ -245,7 +252,218 @@ await step('clicks: songs in the queue, playlists and their play mark, songs ins
   assert.deepEqual(app.actionAt(screen.hits, listRow, mark), { type: 'playAll', list: 'playlists', index: 1 }, 'the mark at the right plays the whole playlist');
   assert.equal(clickOn(screen, 'Only the first 2 songs'), null, 'a message line does nothing');
   const songRow = screen.lines.findIndex((line) => line.includes('Second Track'));
-  assert.deepEqual(app.actionAt(screen.hits, songRow, 88), { type: 'row', list: 'playlists', index: 3 }, 'a song has no play-all mark');
+  assert.deepEqual(app.actionAt(screen.hits, songRow, 84), { type: 'row', list: 'playlists', index: 3 }, 'a song has no play-all mark');
+});
+
+await step('all by mouse: the key hints at the bottom are buttons', () => {
+  const hintOn = (screen, text) => {
+    const row = screen.lines.length - 1;
+    const line = app.stripAnsi(screen.lines[row]);
+    const at = line.indexOf(text);
+    assert.ok(at >= 0, `"${text}" is not in the hints: ${line}`);
+    return app.actionAt(screen.hits, row, app.width(line.slice(0, at)) + 1);
+  };
+  const playing = app.layout(screens.playing, { cols: 90, rows: 30, t: english, paint: plain });
+  assert.deepEqual(hintOn(playing, 'space play/pause'), { type: 'key', key: ' ' });
+  assert.deepEqual(hintOn(playing, 'n next'), { type: 'key', key: 'n' });
+  assert.deepEqual(hintOn(playing, '/ search'), { type: 'key', key: '/' });
+  assert.deepEqual(hintOn(playing, 'b browse'), { type: 'key', key: 'b' });
+  assert.deepEqual(hintOn(playing, 'L lyrics'), { type: 'key', key: 'L' });
+  assert.deepEqual(hintOn(playing, '? keys'), { type: 'key', key: '?' });
+  assert.deepEqual(hintOn(playing, 'q quit'), { type: 'key', key: 'q' });
+  assert.equal(app.actionAt(playing.hits, 28, 5), null, 'the empty line above the hints does nothing');
+
+  // In Korean the same places press the same keys.
+  const korean90 = app.layout(screens.playing, { cols: 90, rows: 30, t: korean, paint: plain });
+  assert.deepEqual(hintOn(korean90, '/ 검색'), { type: 'key', key: '/' });
+  assert.deepEqual(hintOn(korean90, 'q 종료'), { type: 'key', key: 'q' });
+
+  // Typing a search: the two hints work. (Everything else is clickable too: the player closes the box first.)
+  const typing = app.layout(screens.typing, { cols: 90, rows: 30, t: english, paint: plain });
+  assert.deepEqual(typing.hits.filter((entry) => entry.row === 29).map((entry) => entry.action), [{ type: 'key', key: 'enter' }, { type: 'key', key: 'escape' }]);
+  // × at the right end of the box closes it.
+  assert.ok(app.stripAnsi(typing.lines[1]).endsWith('×'));
+  assert.deepEqual(app.actionAt(typing.hits, 1, app.width(app.stripAnsi(typing.lines[1])) - 1), { type: 'key', key: 'escape' });
+  assert.deepEqual(clickOn(typing, '<<'), { type: 'previous' }, 'the rest of the screen stays clickable');
+  // The help: its hint closes it (so does a click anywhere; that is the player's doing).
+  const help = app.layout(screens.help, { cols: 90, rows: 30, t: english, paint: plain });
+  assert.deepEqual(help.hits.map((entry) => entry.action), [{ type: 'key', key: 'escape' }]);
+  // Before connecting: quitting and the help.
+  const waiting = app.layout(screens.waiting, { cols: 90, rows: 30, t: english, paint: plain });
+  assert.deepEqual(waiting.hits.map((entry) => entry.action), [{ type: 'key', key: 'q' }, { type: 'key', key: '?' }]);
+
+  // A hint that is cut off by a narrow screen is not a button; one that fits still is.
+  const narrow = app.layout(screens.playing, { cols: 34, rows: 30, t: english, paint: plain });
+  const keys = narrow.hits.filter((entry) => entry.row === 29).map((entry) => entry.action.key);
+  assert.deepEqual(keys, [' ', 'n', '/']);
+  assert.ok(narrow.hits.filter((entry) => entry.row === 29).every((entry) => entry.to <= 34));
+  // A hint for several keys (↑↓) is not one button.
+  assert.deepEqual(app.hintHits('↑↓ scroll   tab lists   q quit', 80, 0).map((entry) => entry.action.key), ['tab', 'q']);
+});
+
+await step('all by mouse: search, browse and lyrics are always in sight at the top; every screen has a way back', () => {
+  const top = (screen, text) => {
+    const line = app.stripAnsi(screen.lines[0]);
+    const at = line.indexOf(text);
+    assert.ok(at >= 0, `"${text}" is not at the top: ${line}`);
+    return app.actionAt(screen.hits, 0, app.width(line.slice(0, at)) + 1);
+  };
+  for (const [t, names] of [[english, ['search', 'browse', 'lyrics', 'menu']], [korean, ['검색', '둘러보기', '가사', '메뉴']]]) {
+    const wide = app.layout(screens.playing, { cols: 90, rows: 30, t, paint: plain });
+    assert.deepEqual(names.map((name) => top(wide, name)), [{ type: 'key', key: '/' }, { type: 'key', key: 'b' }, { type: 'key', key: 'L' }, { type: 'menu' }]);
+  }
+  // A narrow screen keeps "menu" and as many of the others as fit, in that order; the status is never pushed out.
+  for (const cols of [20, 26, 30, 34, 40, 47, 60]) {
+    for (const t of [english, korean]) {
+      const line = app.stripAnsi(app.layout(screens.playing, { cols, rows: 30, t, paint: plain }).lines[0]);
+      assert.ok(app.width(line) <= cols, `${cols}: ${line}`);
+      assert.ok(line.includes(t('Connected')), `${cols}: the status is gone: ${line}`);
+      if (cols >= 30) assert.ok(line.includes(t('menu')), `${cols}: no menu: ${line}`);
+    }
+  }
+  const narrow = app.layout(screens.playing, { cols: 34, rows: 30, t: korean, paint: plain });
+  assert.deepEqual(top(narrow, '검색'), { type: 'key', key: '/' });
+  assert.deepEqual(top(narrow, '메뉴'), { type: 'menu' });
+  // Not on the help screen, and not before the player is there.
+  for (const name of ['help', 'waiting', 'pairing']) assert.ok(!app.stripAnsi(app.layout(screens[name], { cols: 90, rows: 30, t: english, paint: plain }).lines[0]).includes('menu'), name);
+
+  // The search box opens on the line under "search", which is lit while it is open; the bottom keeps only the two keys.
+  const typing = app.layout(screens.typing, { cols: 90, rows: 30, t: english, paint: colored });
+  assert.match(app.stripAnsi(typing.lines[1]), /^  Search  \S/);
+  assert.ok(typing.lines[1].includes('\x1b[7m Search \x1b['), 'the box is not lit');
+  assert.ok(typing.lines[0].includes('\x1b[7msearch\x1b['), '"search" at the top is not lit while the box is open');
+  assert.equal(app.stripAnsi(typing.lines[28]), '');
+  assert.match(app.stripAnsi(typing.lines[29]), /enter search {3}esc cancel/);
+  assert.ok(!app.layout(screens.playing, { cols: 90, rows: 30, t: english, paint: colored }).lines[0].includes('\x1b[7m'), 'nothing is lit at the top otherwise');
+
+  // Search results and the playlist question: the mark before their title leaves them, as Esc does. A page has its own.
+  const results = app.layout(screens.results, { cols: 34, rows: 30, t: english, paint: plain });
+  const resultsTitle = results.lines.findIndex((line) => line.includes('Search results'));
+  assert.ok(app.stripAnsi(results.lines[resultsTitle]).startsWith(' ‹ Search results'));
+  assert.deepEqual(app.actionAt(results.hits, resultsTitle, 1), { type: 'key', key: 'escape' });
+  const chooser = app.layout({ ...screens.playing, chooser: { title: 'Add "Type Error" to a playlist', choices: [{ title: 'Mix', detail: '' }], cursor: 0, loading: false } }, { cols: 34, rows: 30, t: english, paint: plain });
+  const chooserTitle = chooser.lines.findIndex((line) => line.includes('Add "Type'));
+  assert.deepEqual(app.actionAt(chooser.hits, chooserTitle, 1), { type: 'key', key: 'escape' });
+  assert.deepEqual(clickOn(chooser, 'Mix'), { type: 'choose', index: 0 });
+});
+
+await step('with small covers, songs and playlists are two rows tall as in the sidebar, and say where each cover goes', () => {
+  const cover = (name) => `https://lh3.googleusercontent.com/${name}=w60-h60-l90-rj`;
+  const base = model();
+  const withThumbs = {
+    ...base,
+    rowArt: true,
+    session: { ...base.session, player: { ...base.session.player, queue: base.session.player.queue.map((item) => ({ ...item, thumbnail: cover(item.videoId) })) } },
+    playlists: app.entriesFor(library.map((list) => ({ ...list, thumbnail: cover(list.id) })), new Set(['PL1']), new Map([['PL1', { ...songsOfPL1, tracks: songsOfPL1.tracks.map((track) => ({ ...track, thumbnail: cover(track.videoId) })) }]]), english),
+  };
+  const screen = app.layout(withThumbs, { cols: 90, rows: 44, t: english, paint: plain });
+  const text = screen.lines.map(app.stripAnsi);
+  const lineOf = (word) => text.findIndex((line) => line.includes(word));
+  // A song: its name and length on one row, the artist on the next, and room for the cover before both.
+  const song = lineOf('세미콜론의 밤');
+  assert.match(text[song], /^ > {6}세미콜론의 밤 +3:42 ⋯$/);
+  assert.match(text[song + 1], /^ {8}아티스트 2 +$/);
+  assert.equal(text[song + 2].includes('머지 컨플릭트'), true, 'the next song follows two rows down');
+  for (const line of text) assert.ok(app.width(line) <= 90);
+  // Both rows of a song are the song; ⋯ is on its first row.
+  assert.deepEqual(app.actionAt(screen.hits, song, 20), { type: 'row', list: 'queue', index: 0 });
+  assert.deepEqual(app.actionAt(screen.hits, song + 1, 20), { type: 'row', list: 'queue', index: 0 });
+  assert.deepEqual(app.actionAt(screen.hits, song, 88), { type: 'more', list: 'queue', index: 0 });
+  assert.deepEqual(app.actionAt(screen.hits, song + 1, 88), { type: 'row', list: 'queue', index: 0 });
+  // A playlist: its arrow and name, the number of songs under it, the play mark on the first row.
+  const list = lineOf('▾ 코딩할 때');
+  assert.match(text[list], /▾ 코딩할 때 듣는 로파이 +▶ $/);
+  assert.match(text[list + 1], /^ {8}곡 42개/);
+  assert.deepEqual(app.actionAt(screen.hits, list, 86), { type: 'playAll', list: 'playlists', index: 1 });
+  // A song inside it stands a step in, cover and all.
+  const inside = lineOf('Second Track');
+  assert.match(text[inside], /^ {10}Second Track/);
+  // Where the covers go: two rows tall from the line's first row, before its text.
+  const at = (row) => screen.rowArt.find((entry) => entry.row === row);
+  assert.deepEqual(at(song), { row: song, col: 3, url: cover('vid2') });
+  assert.deepEqual(at(list), { row: list, col: 3, url: cover('PL1') });
+  assert.deepEqual(at(inside), { row: inside, col: 5, url: cover('t2') });
+  assert.ok(screen.rowArt.every((entry) => entry.row + 2 <= 41), 'a cover is only drawn where both of its rows are on screen');
+  // Half as many lines fit, and nothing is lost at the bottom.
+  const short = app.layout(withThumbs, { cols: 90, rows: 24, t: english, paint: plain });
+  assert.equal(short.lines.length, 24);
+  assert.ok(short.rowArt.length > 0 && short.rowArt.every((entry) => entry.row + 2 <= 21));
+  // Without it, nothing changes: one row per line and no covers to place.
+  const plainRows = app.layout({ ...withThumbs, rowArt: false }, { cols: 90, rows: 44, t: english, paint: plain });
+  assert.deepEqual(plainRows.rowArt, []);
+  assert.match(app.stripAnsi(plainRows.lines[plainRows.lines.findIndex((line) => line.includes('세미콜론의 밤'))]), /세미콜론의 밤 +아티스트 2 +3:42 ⋯$/);
+  // The help screen and the screens before connecting place none.
+  assert.deepEqual(app.layout({ ...withThumbs, help: true }, { cols: 90, rows: 44, t: english, paint: plain }).rowArt, []);
+});
+
+await step('on a narrow screen autoplay and clearing the queue are signs beside "Up next", lit while autoplay is on', () => {
+  const base = model();
+  const withAutoplay = (autoplay) => ({ ...base, session: { ...base.session, player: { ...base.session.player, autoplay } } });
+  const titleOf = (screen) => screen.lines.findIndex((line) => line.includes('Up next'));
+  // Wide: the words, as before.
+  const wide = app.layout(withAutoplay(true), { cols: 90, rows: 30, t: english, paint: plain });
+  assert.match(app.stripAnsi(wide.lines[titleOf(wide)]), /Up next \(5\) +autoplay on {3}clear $/);
+  assert.deepEqual(clickOn(wide, 'autoplay on'), { type: 'autoplay' });
+  // Narrow: ∞ and ⌫ in their place, each still a button.
+  for (const t of [english, korean]) {
+    const narrow = app.layout(withAutoplay(true), { cols: 34, rows: 30, t, paint: plain });
+    const title = narrow.lines.findIndex((line) => line.includes(t('Up next')));
+    const line = app.stripAnsi(narrow.lines[title]);
+    assert.match(line, /\) +∞ {3}⌫ $/);
+    const columnOf = (sign) => app.width(line.slice(0, line.indexOf(sign)));
+    assert.deepEqual(app.actionAt(narrow.hits, title, columnOf('∞')), { type: 'autoplay' });
+    assert.deepEqual(app.actionAt(narrow.hits, title, columnOf('⌫')), { type: 'clearQueue' });
+    assert.ok(app.width(line) <= 34);
+  }
+  // Lit (blue) while autoplay is on, dim while it is off.
+  const lit = app.layout(withAutoplay(true), { cols: 34, rows: 30, t: english, paint: colored });
+  const unlit = app.layout(withAutoplay(false), { cols: 34, rows: 30, t: english, paint: colored });
+  assert.ok(lit.lines[titleOf(lit)].includes('\x1b[34m∞'), 'on: blue');
+  assert.ok(unlit.lines[titleOf(unlit)].includes('\x1b[2m∞'), 'off: dim');
+  // A terminal that does not say how autoplay is set shows no sign for it.
+  assert.ok(!app.stripAnsi(app.layout(base, { cols: 34, rows: 30, t: english, paint: plain }).lines.join('\n')).includes('∞'));
+});
+
+await step('approving the Chrome extension is never a click', () => {
+  const screen = app.layout(screens.pairing, { cols: 90, rows: 30, t: english, paint: plain });
+  assert.match(app.stripAnsi(screen.lines[29]), /y allow {3}n deny {3}q quit/);
+  assert.deepEqual(screen.hits.map((entry) => entry.action), [{ type: 'key', key: 'q' }], 'only quitting can be clicked');
+  for (let row = 0; row < 30; row++) {
+    for (let col = 0; col < 90; col++) {
+      const action = app.actionAt(screen.hits, row, col);
+      assert.ok(action === null || (action.type === 'key' && action.key === 'q'), `row ${row}, column ${col}`);
+    }
+  }
+});
+
+await step('all by mouse: "menu" at the top, and ⋯ on every song', () => {
+  const screen = app.layout(screens['playlist open'], { cols: 90, rows: 34, t: english, paint: plain });
+  assert.deepEqual(clickOn(screen, 'menu'), { type: 'menu' });
+  // ⋯ ends a song's line, in the queue and inside a playlist; a playlist's own line keeps its play mark.
+  const more = (text) => {
+    const row = screen.lines.findIndex((line) => line.includes(text));
+    const line = app.stripAnsi(screen.lines[row]);
+    assert.ok(line.endsWith('⋯'), `no ⋯ on: ${line}`);
+    return app.actionAt(screen.hits, row, app.width(line) - 1);
+  };
+  assert.deepEqual(more('Type Error'), { type: 'more', list: 'queue', index: 2 });
+  assert.deepEqual(more('Second Track'), { type: 'more', list: 'playlists', index: 3 });
+  const listRow = screen.lines.findIndex((line) => line.includes('▾ 코딩할 때'));
+  assert.ok(!app.stripAnsi(screen.lines[listRow]).includes('⋯'));
+  for (const line of screen.lines) assert.ok(app.width(app.stripAnsi(line)) <= 90);
+
+  // An open menu takes the place of the lists; each line presses its key.
+  const items = [{ label: 'Play', key: 'enter' }, { label: 'Add to a playlist…', key: 'A' }, { label: 'Close', key: '' }];
+  const open = app.layout({ ...screens.playing, menu: { title: 'Type Error', items, cursor: 1 } }, { cols: 90, rows: 30, t: english, paint: plain });
+  const text = open.lines.map(app.stripAnsi).join('\n');
+  assert.match(text, /Type Error\n\s+Play\s*\n >\s+Add to a playlist…/);
+  assert.ok(!text.includes('Playlists'), 'the lists make room for the menu');
+  assert.deepEqual(clickOn(open, 'Add to a playlist…'), { type: 'pick', index: 1 });
+  assert.deepEqual(clickOn(open, 'Close'), { type: 'pick', index: 2 });
+  assert.match(app.stripAnsi(open.lines[29]), /esc close/);
+  // On a narrow screen the lyrics would take the lists' place; a menu comes first.
+  const withLyrics = { ...screens.playing, lyrics: { status: 'ready', text: 'la la', source: '' }, menu: { title: 'menu', items, cursor: 0 } };
+  assert.match(app.layout(withLyrics, { cols: 60, rows: 30, t: english, paint: plain }).lines.map(app.stripAnsi).join('\n'), /Add to a playlist…/);
 });
 
 await step('clicks: search filters and results', () => {
@@ -257,18 +475,25 @@ await step('clicks: search filters and results', () => {
   assert.deepEqual(clickOn(screen, 'Night Shift'), { type: 'row', list: 'results', index: 2 });
 });
 
-await step('nothing is clickable while typing a search, on the help screen, or before connecting', () => {
-  for (const name of ['typing', 'help', 'waiting', 'pairing', 'port in use']) {
+await step('on the help screen, or before connecting, only the key hints are clickable', () => {
+  for (const name of ['help', 'waiting', 'pairing', 'port in use']) {
     const screen = app.layout(screens[name], { cols: 90, rows: 30, t: english, paint: plain });
-    assert.deepEqual(screen.hits, [], name);
+    assert.ok(screen.hits.every((entry) => entry.row === 29 && entry.action.type === 'key'), name);
   }
 });
 
 await step('mouse reports are read; releases, drags and other buttons are ignored', () => {
   assert.deepEqual(app.parseKeys('\x1b[<0;12;5M'), [{ mouse: 'press', row: 4, col: 11 }]);
-  assert.deepEqual(app.parseKeys('\x1b[<0;12;5m'), [], 'a release is not a click');
+  assert.deepEqual(app.parseKeys('\x1b[<0;12;5m'), [{ mouse: 'release', row: 4, col: 11 }], 'a release is not a click');
   assert.deepEqual(app.parseKeys('\x1b[<64;3;9M\x1b[<65;3;9M'), [{ mouse: 'wheelUp', row: 8, col: 2 }, { mouse: 'wheelDown', row: 8, col: 2 }]);
-  assert.deepEqual(app.parseKeys('\x1b[<2;1;1M\x1b[<1;1;1M\x1b[<32;4;4M'), [], 'right button, middle button, drag');
+  assert.deepEqual(app.parseKeys('\x1b[<2;1;1M\x1b[<1;1;1M\x1b[<2;1;1m\x1b[<34;4;4M'), [], 'right button, middle button, their release, a drag with the right button');
+  // Dragging: the pointer moving with the left button held, then the button coming up.
+  assert.deepEqual(app.parseKeys('\x1b[<0;4;5M\x1b[<32;9;5M\x1b[<32;20;6M\x1b[<0;20;6m'), [
+    { mouse: 'press', row: 4, col: 3 },
+    { mouse: 'drag', row: 4, col: 8 },
+    { mouse: 'drag', row: 5, col: 19 },
+    { mouse: 'release', row: 5, col: 19 },
+  ]);
   assert.deepEqual(app.parseKeys('\x1b[<4;7;2M'), [{ mouse: 'press', row: 1, col: 6 }], 'a click with Shift held is still a click');
   assert.deepEqual(app.parseKeys('q\x1b[<0;1;1Mn'), [{ char: 'q' }, { mouse: 'press', row: 0, col: 0 }, { char: 'n' }]);
   assert.ok(!app.parseKeys('\x1b[<0;99999;1M').some((key) => 'mouse' in key), 'a report with absurd numbers is not a click');
@@ -278,9 +503,10 @@ await step('mouse reports are read; releases, drags and other buttons are ignore
 await step('the older mouse report is read as a click, never as key presses', () => {
   const x10 = (button, col, row) => '\x1b[M' + String.fromCharCode(button + 32, col + 32, row + 32);
   assert.deepEqual(app.parseKeys(x10(0, 12, 5)), [{ mouse: 'press', row: 4, col: 11 }]);
-  assert.deepEqual(app.parseKeys(x10(3, 12, 5)), [], 'a release');
+  assert.deepEqual(app.parseKeys(x10(3, 12, 5)), [{ mouse: 'release', row: 4, col: 11 }], 'a release');
   assert.deepEqual(app.parseKeys(x10(64, 3, 9) + x10(65, 3, 9)), [{ mouse: 'wheelUp', row: 8, col: 2 }, { mouse: 'wheelDown', row: 8, col: 2 }]);
-  assert.deepEqual(app.parseKeys(x10(2, 1, 1) + x10(32, 4, 4)), [], 'right button, drag');
+  assert.deepEqual(app.parseKeys(x10(2, 1, 1) + x10(34, 4, 4)), [], 'right button, and a drag with it');
+  assert.deepEqual(app.parseKeys(x10(32, 4, 4)), [{ mouse: 'drag', row: 3, col: 3 }], 'a drag with the left button');
   // Button 0 is a space, and columns can be the letters n, p, q: none of them may act as keys.
   for (const report of [x10(0, 78, 80), x10(0, 81, 1), x10(3, 78, 78)]) {
     assert.ok(!app.parseKeys(report).some((key) => 'char' in key || 'name' in key), JSON.stringify(report));
@@ -361,6 +587,84 @@ await step('covers come only from Google artwork servers, and only real images a
   assert.match(sequence.slice(sequence.indexOf(':') + 1, -1), /^[A-Za-z0-9+/=]+$/, 'the picture travels as base64 only');
 });
 
+await step('kitty, Ghostty and Rex get the cover as a PNG, from the same servers', () => {
+  // The address's own options choose the format: the same picture, as a PNG, at most 256 pixels.
+  assert.equal(app.pngArtUrl('https://lh3.googleusercontent.com/abc=w544-h544-l90-rj'), 'https://lh3.googleusercontent.com/abc=w256-h256-l90-rp');
+  assert.equal(app.pngArtUrl('https://yt3.googleusercontent.com/abc=w120-h120-l90-rj'), 'https://yt3.googleusercontent.com/abc=w120-h120-l90-rp');
+  assert.equal(app.pngArtUrl('https://lh3.googleusercontent.com/abc=s1200'), 'https://lh3.googleusercontent.com/abc=s256-rp');
+  assert.equal(app.pngArtUrl('https://lh3.googleusercontent.com/abc=w256-h256-rp'), 'https://lh3.googleusercontent.com/abc=w256-h256-rp');
+  for (const url of ['https://lh3.googleusercontent.com/abc=w544-h544-l90-rj', 'https://yt3.ggpht.com/x=s88-c-k']) assert.equal(app.isArtUrl(app.pngArtUrl(url)), true, url);
+  // No options to change, or not an artwork address at all: no PNG to ask for.
+  for (const none of ['https://i.ytimg.com/vi/x/hqdefault.jpg', 'https://yt3.ggpht.com/p', 'https://lh3.googleusercontent.com/abc=w10&h=1', 'https://lh3.googleusercontent.com/a=w1?x=1', 'https://evil.example/abc=w544-rj', 'http://lh3.googleusercontent.com/abc=w1', '']) {
+    assert.equal(app.pngArtUrl(none), null, none);
+  }
+  const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(9000, 7)]);
+  assert.equal(app.looksLikePng(png), true);
+  assert.equal(app.looksLikePng(Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1])), false, 'a JPEG is refused');
+
+  // Sent in pieces of at most 4096 characters; only the last says it is the last; the terminal is asked not to answer.
+  const sequence = app.kittyImage(png, 12);
+  const pieces = sequence.split('\x1b\\').filter(Boolean);
+  assert.ok(pieces.length >= 3);
+  // Only the width is given, so the terminal keeps the picture's shape.
+  assert.ok(pieces[0].startsWith('\x1b_Ga=T,f=100,c=12,C=1,q=2,m=1;'));
+  for (const [index, piece] of pieces.entries()) {
+    const [keys, data] = piece.slice(3).split(';');
+    assert.match(keys, /q=2/, 'no answer wanted: it would arrive as key presses');
+    assert.match(keys, index === pieces.length - 1 ? /m=0$/ : /m=1$/);
+    assert.ok(data.length <= 4096);
+    assert.match(data, /^[A-Za-z0-9+/=]+$/, 'the picture travels as base64 only');
+  }
+  assert.equal(Buffer.from(pieces.map((piece) => piece.split(';')[1]).join(''), 'base64').equals(png), true);
+});
+
+await step('drawing pictures: the iTerm2 way writes around a picture that is there; the kitty way takes all down and draws again', () => {
+  const lines = ['head', '   12345678 one', '   12345678 two', 'tail'];
+  const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
+  const cover = { url: 'https://lh3.googleusercontent.com/a=w60', row: 1, col: 3, rows: 2, cols: 4, data: jpeg };
+  const image = '\x1b]1337;File=inline=1;width=4;height=2;preserveAspectRatio=1:';
+
+  // iTerm2: the first time, every line whole, then the picture at its place.
+  const first = app.paintScreen('iterm', lines, [cover], new Map());
+  assert.ok(first.output.includes('\x1b[2;1H   12345678 one\x1b[K') && first.output.includes('\x1b[3;1H   12345678 two\x1b[K'));
+  assert.ok(first.output.indexOf(`\x1b[2;4H${image}`) > first.output.indexOf('\x1b[4;1Htail'), 'the picture is drawn after the text');
+  assert.ok(!first.output.includes('\x1b[2J'));
+  // Again with nothing changed: the picture is not sent, and its cells are written around.
+  const again = app.paintScreen('iterm', lines, [cover], first.shown);
+  assert.ok(!again.output.includes('\x1b]1337'), 'a picture that is there is not sent again');
+  assert.ok(again.output.includes('\x1b[2;1H   \x1b[2;8H5678 one\x1b[K') && again.output.includes('\x1b[3;1H   \x1b[3;8H5678 two\x1b[K'), 'its four columns are left alone');
+  assert.ok(again.output.includes('\x1b[1;1Hhead\x1b[K') && again.output.includes('\x1b[4;1Htail\x1b[K'));
+  // Another picture at the same place, or the same one moved: the lines whole again, then the picture.
+  const other = app.paintScreen('iterm', lines, [{ ...cover, url: 'https://lh3.googleusercontent.com/b=w60' }], first.shown);
+  assert.ok(other.output.includes('\x1b[2;1H   12345678 one\x1b[K') && other.output.includes(`\x1b[2;4H${image}`));
+  const moved = app.paintScreen('iterm', lines, [{ ...cover, row: 2 }], first.shown);
+  assert.ok(moved.output.includes('\x1b[2;1H   12345678 one\x1b[K'), 'the row it left is written whole, which erases it there');
+  assert.ok(moved.output.includes(`\x1b[3;4H${image}`));
+  // Gone: its lines are written whole; nothing is sent.
+  const gone = app.paintScreen('iterm', lines, [], first.shown);
+  assert.ok(gone.output.includes('\x1b[2;1H   12345678 one\x1b[K') && !gone.output.includes('\x1b]1337'));
+  assert.equal(gone.shown.size, 0);
+  // After a resize nothing on screen is trusted.
+  const resized = app.paintScreen('iterm', lines, [cover], first.shown, true);
+  assert.ok(resized.output.startsWith('\x1b[2J') && resized.output.includes(`\x1b[2;4H${image}`));
+
+  // kitty: text and pictures are apart. The text is always whole; pictures are sent only when they change, all of them.
+  const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(20, 1)]);
+  const two = [{ ...cover, data: png }, { ...cover, url: 'https://lh3.googleusercontent.com/c=w60', row: 3, rows: 1, data: png }];
+  const drawn = app.paintScreen('kitty', lines, two, new Map());
+  assert.ok(drawn.output.startsWith('\x1b_Ga=d,d=A,q=2'));
+  assert.equal(drawn.output.split('\x1b_Ga=T').length - 1, 2);
+  assert.ok(drawn.output.includes('\x1b[2;4H\x1b_Ga=T,f=100,c=4,C=1,q=2') && drawn.output.includes('\x1b[4;4H\x1b_Ga=T'));
+  const still = app.paintScreen('kitty', lines, two, drawn.shown);
+  assert.ok(!still.output.includes('\x1b_G'), 'nothing about pictures while they stay');
+  assert.ok(still.output.includes('\x1b[2;1H   12345678 one\x1b[K'));
+  const fewer = app.paintScreen('kitty', lines, two.slice(0, 1), drawn.shown);
+  assert.ok(fewer.output.startsWith('\x1b_Ga=d,d=A,q=2') && fewer.output.split('\x1b_Ga=T').length - 1 === 1);
+  // A terminal without pictures: only the text.
+  const none = app.paintScreen('none', lines, two, new Map());
+  assert.ok(!none.output.includes('\x1b_G') && !none.output.includes('\x1b]1337') && none.shown.size === 0);
+});
+
 await step('which terminals show covers', () => {
   assert.equal(app.artMode(undefined, { TERM_PROGRAM: 'iTerm.app' }), 'iterm');
   assert.equal(app.artMode(undefined, { TERM_PROGRAM: 'WezTerm' }), 'iterm');
@@ -369,6 +673,14 @@ await step('which terminals show covers', () => {
   assert.equal(app.artMode(undefined, { TERM_PROGRAM: 'iTerm.app', TMUX: '/tmp/tmux-1/default,1,0' }), 'none', 'not inside tmux');
   assert.equal(app.artMode('off', { TERM_PROGRAM: 'iTerm.app' }), 'none');
   assert.equal(app.artMode('on', { TERM_PROGRAM: 'vscode' }), 'iterm', 'it can be turned on by hand');
+  // kitty's way of drawing: kitty itself, Ghostty, Rex.
+  assert.equal(app.artMode(undefined, { TERM_PROGRAM: 'rex', TERM: 'xterm-256color' }), 'kitty');
+  assert.equal(app.artMode(undefined, { TERM_PROGRAM: 'ghostty', TERM: 'xterm-ghostty' }), 'kitty');
+  assert.equal(app.artMode(undefined, { TERM: 'xterm-kitty', KITTY_WINDOW_ID: '1' }), 'kitty');
+  assert.equal(app.artMode('on', { TERM_PROGRAM: 'rex' }), 'kitty');
+  assert.equal(app.artMode('off', { TERM_PROGRAM: 'rex' }), 'none');
+  assert.equal(app.artMode(undefined, { TERM_PROGRAM: 'rex', TMUX: '/tmp/tmux-1/default,1,0' }), 'none', 'not inside tmux');
+  assert.equal(app.artMode('kitty', { TERM_PROGRAM: 'Apple_Terminal' }), 'kitty', 'or chosen by name');
 });
 
 await step('a playlist shows an arrow; opened, its songs are listed one step in', () => {
@@ -471,7 +783,7 @@ await step('an open page takes the place of the lists: its path, numbers, where 
   assert.ok(!text.includes('Up next') && !text.includes('Playlists'));
   const title = screen.lines.findIndex((line) => line.includes('Browse › Home › Night Shift'));
   assert.ok(title > 0 && screen.lines[title].includes('‹'));
-  assert.match(screen.lines[title + 1], /^ > {3}1\. 새벽 코딩 .* 3:41 +$/);
+  assert.match(screen.lines[title + 1], /^ > {3}1\. 새벽 코딩 .* 3:41 ⋯$/);
   assert.match(screen.lines[title + 3], /^ More from The Blue Cats$/);
   assert.match(screen.lines[title + 4], /Day Job .* ▶ +$/, 'an album that can be played shows the play mark');
   assert.match(screen.lines[title + 5], /An album with no play button .* › +$/);
@@ -527,8 +839,9 @@ await step('the queue title offers autoplay and clearing, only when they apply',
   // Only what autoplay suggests is left: nothing to clear.
   const suggestionsOnly = at({ autoplay: true, queue: player().queue.filter((item) => item.selected || item.automix) });
   assert.ok(suggestionsOnly.line.includes('autoplay on') && !suggestionsOnly.line.includes('clear'));
-  // Too narrow for them: the title alone.
-  assert.equal(at({ autoplay: true }, 24).line.trim(), 'Up next (5)');
+  // Too narrow for the words: a sign for each. Too narrow even for those: the title alone.
+  assert.match(at({ autoplay: true }, 24).line, /^ Up next \(5\) +∞ {3}⌫ $/);
+  assert.equal(at({ autoplay: true }, 18).line.trim(), 'Up next (5)');
 });
 
 await step('pages, the playlist question and the queue tools fit every terminal size, in both languages', () => {
@@ -547,7 +860,7 @@ await step('pages, the playlist question and the queue tools fit every terminal 
               assert.ok(w <= cols, `${cols}x${rows}: a line is ${w} wide: ${JSON.stringify(app.stripAnsi(line))}`);
               checked++;
             }
-            for (const hit of screen.hits) assert.ok(hit.row < rows - 3 && hit.from >= 0 && hit.from < cols && hit.to > hit.from, 'a click region is off the screen');
+            for (const hit of screen.hits) assert.ok((hit.row < rows - 3 || (hit.row === rows - 1 && hit.action.type === 'key')) && hit.from >= 0 && hit.from < cols && hit.to > hit.from, 'a click region is off the screen');
           }
         }
       }
@@ -617,24 +930,46 @@ await step('text is wrapped at spaces, inside a word only when it must, and by d
   assert.equal(app.width(app.stripAnsi(app.padTo(colored.blue('가나다라마바'), 5))), 5, 'cut before the wide character that does not fit, then filled up');
 });
 
-await step('lyrics: in place of the lists on a narrow terminal, beside them on a wide one', () => {
-  assert.equal(app.lyricsPlacement(model(), 200), null, 'off unless switched on');
-  assert.equal(app.lyricsPlacement(withLyrics(), 99), 'stacked');
-  assert.equal(app.lyricsPlacement(withLyrics(), 100), 'side');
-  assert.equal(app.lyricsPlacement(withLyrics({ results: searchResults }), 99), null, 'a search takes the room back on a narrow terminal');
-  assert.equal(app.lyricsPlacement(withLyrics({ results: searchResults }), 100), 'side');
+await step('lyrics are shown with the lists: a section above them when narrow, a column beside them when wide; alone only when the terminal is too short', () => {
+  assert.equal(app.lyricsPlacement(model(), 200, 30), null, 'off unless switched on');
+  assert.equal(app.lyricsPlacement(withLyrics(), 99, 30), 'stacked');
+  assert.equal(app.lyricsPlacement(withLyrics(), 99, 23), 'stacked');
+  assert.equal(app.lyricsPlacement(withLyrics(), 100, 30), 'side');
+  assert.equal(app.lyricsPlacement(withLyrics(), 100, 12), 'side');
+  assert.equal(app.lyricsPlacement(withLyrics({ results: searchResults }), 99, 30), 'stacked', 'a search keeps the lyrics above it');
+  assert.equal(app.lyricsPlacement(withLyrics({ results: searchResults }), 100, 30), 'side');
+  // Too short for both: the lyrics alone, and a search takes the room back.
+  assert.equal(app.lyricsPlacement(withLyrics(), 99, 22), 'only');
+  assert.equal(app.lyricsPlacement(withLyrics({ results: searchResults }), 99, 22), null);
 
-  const narrow = app.layout(withLyrics(), { cols: 80, rows: 24, t: english, paint: plain });
+  // As in the sidebar: the lyrics are one section, and the queue and the playlists stay under it.
+  const narrow = app.layout(withLyrics(), { cols: 80, rows: 30, t: english, paint: plain });
   const text = narrow.lines.join('\n');
-  assert.ok(text.includes('Lyrics') && text.includes('사무실 불은 열 시에 꺼지고'));
-  assert.ok(!text.includes('Up next') && !text.includes('Playlists'), 'the lists give their room to the lyrics');
-  assert.ok(text.includes('L back to lists'));
+  const lineOf = (word) => narrow.lines.findIndex((line) => line.includes(word));
+  assert.ok(text.includes('사무실 불은 열 시에 꺼지고'));
+  assert.ok(lineOf('Lyrics') > 0 && lineOf('Lyrics') < lineOf('Up next') && lineOf('Up next') < lineOf('Playlists'), 'lyrics, then the queue, then the playlists');
+  assert.ok(text.includes('세미콜론의 밤') && text.includes('좋아요 표시한 음악'), 'the lists are still there');
+  assert.deepEqual(narrow.lyrics, { start: 0, height: 5, total: 37 });
+  assert.match(text, /1–5 of 37/);
+  assert.ok(text.includes('L hide lyrics') && !text.includes('L back to lists'));
+  assert.deepEqual(app.actionAt(narrow.hits, lineOf('Lyrics') + 1, 30), { type: 'focus', list: 'lyrics' });
+  assert.deepEqual(clickOn(narrow, '세미콜론의 밤'), { type: 'row', list: 'queue', index: 0 });
+  // With a search open the lyrics stay above the results.
+  const searchingNarrow = app.layout(withLyrics({ results: searchResults, focus: 'results' }), { cols: 80, rows: 30, t: english, paint: plain }).lines.join('\n');
+  assert.ok(searchingNarrow.indexOf('Lyrics') < searchingNarrow.indexOf('Search results') && searchingNarrow.includes('검색된 노래'));
+
+  // A terminal too short for both gives the lyrics the lists' room, until L is pressed again.
+  const short = app.layout(withLyrics(), { cols: 80, rows: 22, t: english, paint: plain });
+  const shortText = short.lines.join('\n');
+  assert.ok(shortText.includes('Lyrics') && shortText.includes('사무실 불은 열 시에 꺼지고'));
+  assert.ok(!shortText.includes('Up next') && !shortText.includes('Playlists'), 'the lists give their room to the lyrics');
+  assert.ok(shortText.includes('L back to lists'));
   // The long line continues on the next one instead of being cut.
-  const first = narrow.lines.findIndex((line) => line.includes('The office lights'));
-  assert.ok(narrow.lines[first + 1].includes('morning'), 'a long line must wrap');
-  assert.deepEqual(narrow.lyrics, { start: 0, height: 12, total: 37 });
-  assert.match(text, /1–12 of 37/);
-  assert.deepEqual(app.actionAt(narrow.hits, 10, 30), { type: 'focus', list: 'lyrics' });
+  const first = short.lines.findIndex((line) => line.includes('The office lights'));
+  assert.ok(short.lines[first + 1].includes('morning'), 'a long line must wrap');
+  assert.deepEqual(short.lyrics, { start: 0, height: 10, total: 37 });
+  assert.match(shortText, /1–10 of 37/);
+  assert.deepEqual(app.actionAt(short.hits, 10, 30), { type: 'focus', list: 'lyrics' });
 
   const wide = app.layout(withLyrics({ focus: 'queue' }), { cols: 120, rows: 24, t: english, paint: plain });
   const title = wide.lines.findIndex((line) => line.includes('Up next'));
@@ -656,15 +991,16 @@ await step('lyrics: in place of the lists on a narrow terminal, beside them on a
 });
 
 await step('lyrics scroll no further than their last line, and say when there are none', () => {
-  const options = { cols: 80, rows: 24, t: english, paint: plain };
+  // 22 rows: too short for the lists as well, so the lyrics have the room to themselves.
+  const options = { cols: 80, rows: 22, t: english, paint: plain };
   const end = app.layout(withLyrics({ cursor: { queue: 0, playlists: 0, results: 0, lyrics: 9999 } }), options);
-  assert.deepEqual(end.lyrics, { start: 25, height: 12, total: 37 });
+  assert.deepEqual(end.lyrics, { start: 27, height: 10, total: 37 });
   assert.ok(end.lines.some((line) => line.includes('마지막 줄')) && end.lines.some((line) => line.includes('Source: LyricFind')));
-  assert.match(end.lines.join('\n'), /26–37 of 37/);
+  assert.match(end.lines.join('\n'), /28–37 of 37/);
   assert.equal(app.layout(withLyrics({ cursor: { queue: 0, playlists: 0, results: 0, lyrics: -5 } }), options).lyrics.start, 0);
   // Short lyrics: nothing to scroll, no range shown.
   const short = app.layout(withLyrics({ lyrics: { status: 'ready', text: 'One\nTwo', source: '' } }), options);
-  assert.deepEqual(short.lyrics, { start: 0, height: 12, total: 2 });
+  assert.deepEqual(short.lyrics, { start: 0, height: 10, total: 2 });
   assert.ok(!/ of \d/.test(short.lines.join('\n')));
 
   const said = (view, t = english) => app.layout(withLyrics({ lyrics: view }), { ...options, t }).lines.join('\n');
@@ -693,7 +1029,7 @@ await step('lyrics fit every terminal size, in both languages and every state', 
                 assert.ok(w <= cols, `${view.status} ${cols}x${rows}: a line is ${w} wide: ${JSON.stringify(app.stripAnsi(line))}`);
                 checked++;
               }
-              for (const hit of screen.hits) assert.ok(hit.row < rows - 3 && hit.from >= 0 && hit.from < cols, 'a click region is off the screen');
+              for (const hit of screen.hits) assert.ok((hit.row < rows - 3 || (hit.row === rows - 1 && hit.action.type === 'key')) && hit.from >= 0 && hit.from < cols, 'a click region is off the screen');
             }
           }
         }

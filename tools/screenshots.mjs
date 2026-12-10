@@ -61,7 +61,7 @@ function shoot(chrome, profile, url, file, width, height) {
 // ------------------------------------------------------ the terminal picture
 
 /** Turns the terminal app's coloured lines into a page where every character sits in its own cell. */
-function terminalPage(lines, cover, cols) {
+function terminalPage(lines, cover, small, cols) {
   const colors = { 31: '#f14c4c', 32: '#23d18b', 33: '#e5c07b', 34: '#3b8eea' };
   const cell = 9.6; // px per column at 16px Menlo
   const rowsHtml = lines.map((line) => {
@@ -97,9 +97,12 @@ function terminalPage(lines, cover, cols) {
     }
     return `<div class="line">${html}</div>`;
   });
-  const picture = cover
-    ? `<div class="cover" style="left:${14 + cover.col * cell}px;top:${40 + cover.row * 20}px;width:${cover.cols * cell}px;height:${cover.rows * 20}px"><svg viewBox="0 0 24 24"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg></div>`
-    : '';
+  const note = '<svg viewBox="0 0 24 24"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>';
+  // The pictures a terminal draws itself: the cover of the song, and a small one on every line (two rows tall, square).
+  const tints = ['#1D9E75', '#D85A30', '#378ADD', '#D4537E', '#BA7517', '#7F77DD', '#639922'];
+  const picture =
+    (cover ? `<div class="cover" style="left:${14 + cover.col * cell}px;top:${40 + cover.row * 20}px;width:${cover.cols * cell}px;height:${cover.rows * 20}px">${note}</div>` : '') +
+    small.map((box, index) => `<div class="cover small" style="left:${14 + box.col * cell}px;top:${40 + box.row * 20 + 1}px;width:${4 * cell}px;height:${4 * cell}px;background:${tints[index % tints.length]}"></div>`).join('');
   return `<!doctype html><meta charset="utf-8"><style>
   html { zoom: 2; }
   body { margin: 0; background: #1e1e1e; width: ${cols * cell + 28}px; }
@@ -110,6 +113,7 @@ function terminalPage(lines, cover, cols) {
   .line span { display: inline-block; height: 20px; text-align: center; overflow: visible; vertical-align: top; }
   .cover { position: absolute; background: #7F77DD; border-radius: 3px; display: flex; align-items: center; justify-content: center; }
   .cover svg { width: 40%; fill: #3C3489; }
+  .cover.small { border-radius: 2px; }
   </style><div class="bar"><i></i><i></i><i></i></div><div class="screen">${rowsHtml.join('')}</div>${picture}`;
 }
 
@@ -123,23 +127,26 @@ function terminalScreen(language) {
   const player = {
     track: { videoId: 'v0', title: songs[0][0], artist: songs[0][1], album: korean ? '야간 작업' : 'Night Shift', thumbnail: 'https://lh3.googleusercontent.com/cover', durationSec: 221, likeStatus: 'LIKE' },
     playing: true, buffering: false, adPlaying: false, positionSec: 84, volume: 65, muted: false, repeat: 'ALL',
-    queue: songs.map(([title, artist, duration], index) => ({ index, videoId: 'v' + index, title, artist, duration, thumbnail: null, selected: index === 0, automix: index >= 4 })),
+    queue: songs.map(([title, artist, duration], index) => ({ index, videoId: 'v' + index, title, artist, duration, thumbnail: 'https://lh3.googleusercontent.com/song' + index, selected: index === 0, automix: index >= 4 })),
     playlistId: 'PL1', autoplay: true, source: { hook: true, store: true },
   };
   const library = korean
-    ? [{ id: 'LM', title: '좋아요 표시한 음악', subtitle: '', thumbnail: null }, { id: 'PL1', title: '코딩할 때 듣는 로파이', subtitle: '곡 42개', thumbnail: null }]
-    : [{ id: 'LM', title: 'Liked Music', subtitle: '', thumbnail: null }, { id: 'PL1', title: 'Lo-fi for Coding', subtitle: '42 songs', thumbnail: null }];
-  const tracks = (korean ? [['첫 번째 곡', '밴드 하나', '3:01'], ['두 번째 곡', '밴드 둘', '4:10']] : [['First Track', 'Band One', '3:01'], ['Second Track', 'Band Two', '4:10']]).map(([title, artist, duration], index) => ({ videoId: 't' + index, title, artist, duration, thumbnail: null }));
+    ? [{ id: 'LM', title: '좋아요 표시한 음악', subtitle: '', thumbnail: null }, { id: 'PL1', title: '코딩할 때 듣는 로파이', subtitle: '곡 42개', thumbnail: 'https://lh3.googleusercontent.com/list' }]
+    : [{ id: 'LM', title: 'Liked Music', subtitle: '', thumbnail: null }, { id: 'PL1', title: 'Lo-fi for Coding', subtitle: '42 songs', thumbnail: 'https://lh3.googleusercontent.com/list' }];
+  const tracks = (korean ? [['첫 번째 곡', '밴드 하나', '3:01'], ['두 번째 곡', '밴드 둘', '4:10']] : [['First Track', 'Band One', '3:01'], ['Second Track', 'Band Two', '4:10']]).map(([title, artist, duration], index) => ({ videoId: 't' + index, title, artist, duration, thumbnail: 'https://lh3.googleusercontent.com/track' + index }));
   const model = {
     session: { link: 'connected', pairingCode: null, player, error: null, bridgeVersion: null },
     positionSec: 84,
     playlists: app.entriesFor(library, new Set(['PL1']), new Map([['PL1', { status: 'ready', tracks, hasMore: false }]]), t),
     playlistsLoading: false, focus: 'queue', cursor: { queue: 0, playlists: 0, results: 0, lyrics: 0, page: 0 },
     typing: null, results: null, filters: [], filterParams: null, searching: false, notice: null, help: false, port: 47821, art: true,
+    // As in iTerm2, kitty, Ghostty and Rex: a small cover on every line, on lines two rows tall.
+    rowArt: true,
   };
   const cols = 92;
-  const screen = app.layout(model, { cols, rows: 24, t, paint: app.paint(true) });
-  return { html: terminalPage(screen.lines, screen.art, cols), width: Math.round((cols * 9.6 + 28) * 2), height: (26 + 28 + 24 * 20) * 2 };
+  const rows = 34;
+  const screen = app.layout(model, { cols, rows, t, paint: app.paint(true) });
+  return { html: terminalPage(screen.lines, screen.art, screen.rowArt, cols), width: Math.round((cols * 9.6 + 28) * 2), height: (26 + 28 + rows * 20) * 2 };
 }
 
 // ---------------------------------------------------------------------- run

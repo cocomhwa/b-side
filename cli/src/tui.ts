@@ -7,10 +7,10 @@ import { Link } from '../../core/link';
 import { toPlaylists } from '../../core/parse';
 import { AddTarget, Page, Playlist, Progress, SearchResult, Session } from '../../core/protocol';
 import { watchToken } from '../../core/token';
-import { ArtMode, fetchArt, itermImage } from './art';
+import { ArtMode, fetchArt, KITTY_CLEAR, paintScreen, Picture } from './art';
 import { createLink } from './client';
 import { loadConfig, saveConfig } from './config';
-import { Action, actionAt, browseEntries, entriesFor, Entry, Focus, Hit, layout, listHeights, LyricsView, lyricsPlacement, Model, pageEntries, Songs, upcoming } from './render';
+import { Action, actionAt, browseEntries, entriesFor, Entry, Focus, Hit, layout, listHeights, LyricsView, lyricsPlacement, Model, pageEntries, ROW_ART_COLS, Songs, upcoming } from './render';
 import { Paint } from './text';
 
 export interface TuiOptions {
@@ -24,7 +24,11 @@ export interface TuiOptions {
 }
 
 /** A key press, named. Printable characters come through as `{ char }`. */
-export type Key = { name: string } | { char: string } | { mouse: 'press' | 'wheelUp' | 'wheelDown'; row: number; col: number };
+export type Key =
+  | { name: string }
+  | { char: string }
+  /** `drag` is the pointer moving with the left button held; `release` is that button coming up. */
+  | { mouse: 'press' | 'drag' | 'release' | 'wheelUp' | 'wheelDown'; row: number; col: number };
 
 /** Splits what the terminal sent into key presses. */
 export function parseKeys(data: string): Key[] {
@@ -59,9 +63,11 @@ export function parseKeys(data: string): Key[] {
       const button = Number(mouse[1]) & ~(4 | 8 | 16); // without the Shift/Alt/Ctrl bits
       const at = { row: Number(mouse[3]) - 1, col: Number(mouse[2]) - 1 };
       if (mouse[4] === 'M' && button === 0) keys.push({ mouse: 'press', ...at });
+      else if (mouse[4] === 'M' && button === 32) keys.push({ mouse: 'drag', ...at });
+      else if (mouse[4] === 'm' && button === 0) keys.push({ mouse: 'release', ...at });
       else if (button === 64) keys.push({ mouse: 'wheelUp', ...at });
       else if (button === 65) keys.push({ mouse: 'wheelDown', ...at });
-      continue; // releases, other buttons and drags are ignored
+      continue; // the other buttons are ignored
     }
     // The older mouse report: ESC [ M and then three characters (button, column, row, each plus 32).
     // A terminal that does not know the newer form sends this; left alone, those
@@ -73,8 +79,10 @@ export function parseKeys(data: string): Key[] {
       const at = { row: row - 1, col: col - 1 };
       if (at.row < 0 || at.col < 0) continue;
       if (button & 64) keys.push({ mouse: button & 1 ? 'wheelDown' : 'wheelUp', ...at });
-      else if ((button & 3) === 0 && !(button & 32)) keys.push({ mouse: 'press', ...at });
-      continue; // releases, other buttons and drags are ignored
+      else if ((button & 3) === 0) keys.push({ mouse: button & 32 ? 'drag' : 'press', ...at });
+      // This form does not say which button came up; taken as the left one (a release with nothing held does nothing).
+      else if ((button & 3) === 3 && !(button & 32)) keys.push({ mouse: 'release', ...at });
+      continue; // the other buttons are ignored
     }
     if (rest[0] === '\x1b') {
       // An escape sequence we do not know is dropped whole; a lone Esc is a key.
@@ -111,6 +119,7 @@ export async function runTui({ port, t, paint, mouse, art }: TuiOptions): Promis
     cursor: { queue: 0, playlists: 0, results: 0, lyrics: 0, page: 0 },
     page: null,
     chooser: null,
+    menu: null,
     // Whether the lyrics are on is remembered from the last time.
     lyrics: loadConfig().lyrics ? { status: 'loading' } : null,
     typing: null,
@@ -122,10 +131,14 @@ export async function runTui({ port, t, paint, mouse, art }: TuiOptions): Promis
     help: false,
     port,
     art: art !== 'none',
+    // Small covers on every line, where the terminal draws pictures. Remembered when switched off.
+    rowArt: art !== 'none' && loadConfig().covers !== false,
   };
 
   // Position is extrapolated between updates so the bar moves smoothly.
   const clock = { position: 0, at: Date.now(), playing: false };
+  /** While the progress bar or the volume bar is being dragged: which, where it is on screen, and the value under the pointer. */
+  let scrub: { kind: 'seek' | 'volume'; from: number; to: number; value: number } | null = null;
   let noticeTimer: NodeJS.Timeout | null = null;
   let playlistsLoaded = false;
   let searchRequest = 0;
@@ -152,12 +165,38 @@ export async function runTui({ port, t, paint, mouse, art }: TuiOptions): Promis
   const pageStack: OpenPage[] = [];
   /** The song being added to a playlist, and the playlists it can go to, while the question is open. */
   let choosing: { videoId: string; targets: AddTarget[] } | null = null;
+  /** The song a menu opened with ⋯ is about; '' for the menu at the top. */
+  let menuSong = '';
 
   // What the last drawing made clickable, and the cover picture that is on screen.
   let hits: Hit[] = [];
-  let shownArt = ''; // which picture is drawn where; '' when none is
+  // Which picture is drawn on which row (see paintScreen), and whether the screen has to be drawn afresh.
+  let shownArt = new Map<number, string>();
+  let repaint = false;
   let coverUrl = '';
   let cover: Buffer | null = null;
+  // The small covers of the lines, by address: the picture, null when there is none, or still on its way.
+  const thumbs = new Map<string, Buffer | null | 'loading'>();
+  let thumbTimer: NodeJS.Timeout | null = null;
+
+  /** The small cover at that address if it is here already; otherwise it is asked for, and drawn once it arrives. */
+  function thumb(url: string): Buffer | null {
+    const known = thumbs.get(url);
+    if (known !== undefined) return known === 'loading' ? null : known;
+    thumbs.set(url, 'loading');
+    if (thumbs.size > 400) thumbs.delete(thumbs.keys().next().value as string);
+    void fetchArt(url, art === 'kitty').then((data) => {
+      thumbs.set(url, data);
+      // Several arrive close together: one drawing for all of them.
+      if (data && !thumbTimer) {
+        thumbTimer = setTimeout(() => {
+          thumbTimer = null;
+          draw();
+        }, 80);
+      }
+    });
+    return null;
+  }
 
   // Lyrics: which song they are for, how many of their lines fit on screen, and the ones already fetched.
   let lyricsFor = '';
@@ -207,8 +246,8 @@ export async function runTui({ port, t, paint, mouse, art }: TuiOptions): Promis
   function focusOrder(cols: number): Focus[] {
     // Search results, or an open page, take the place of the two lists.
     const lists: Focus[] = model.results !== null || model.searching ? ['results'] : model.page ? ['page'] : ['queue', 'playlists'];
-    const placement = lyricsPlacement(model, cols);
-    return placement === 'stacked' ? ['lyrics'] : placement === 'side' ? [...lists, 'lyrics'] : lists;
+    const placement = lyricsPlacement(model, cols, stdout.rows || 24);
+    return placement === 'only' ? ['lyrics'] : placement ? [...lists, 'lyrics'] : lists;
   }
 
   /** Fetches the current song's cover when the song changes; draws again once it is here. */
@@ -218,7 +257,7 @@ export async function runTui({ port, t, paint, mouse, art }: TuiOptions): Promis
     coverUrl = url;
     cover = null;
     if (!url) return;
-    void fetchArt(url).then((data) => {
+    void fetchArt(url, art === 'kitty').then((data) => {
       if (coverUrl !== url) return; // the song changed meanwhile
       cover = data;
       draw();
@@ -230,6 +269,9 @@ export async function runTui({ port, t, paint, mouse, art }: TuiOptions): Promis
     const elapsed = clock.playing ? (Date.now() - clock.at) / 1000 : 0;
     model.positionSec = clock.position + elapsed;
     if (player?.track?.durationSec) model.positionSec = Math.min(model.positionSec, player.track.durationSec);
+    // While the bar is dragged it shows where the pointer is, not where the song is.
+    if (scrub?.kind === 'seek') model.positionSec = scrub.value;
+    model.dragVolume = scrub?.kind === 'volume' ? scrub.value : null;
     const cols = stdout.columns || 80;
     const rows = stdout.rows || 24;
     loadCover();
@@ -243,29 +285,25 @@ export async function runTui({ port, t, paint, mouse, art }: TuiOptions): Promis
       lyricsRoom = screen.lyrics.height;
     }
 
-    // Each line is written at its own position. Where the cover sits, writing
-    // starts to its right, because overwriting a picture's cells erases it.
+    // Every picture on screen: the cover of the song, and the small covers of the lines.
     const box = screen.art;
-    const wantArt = box && cover ? `${coverUrl}@${box.row},${box.col},${cols}x${rows}` : '';
-    let output = '';
-    if (wantArt !== shownArt) output += '\x1b[2J'; // the picture changes or goes away: start from a clean screen
-    screen.lines.forEach((line, row) => {
-      if (box && row >= box.row && row < box.row + box.rows) {
-        const skip = box.col + box.cols;
-        output += `\x1b[${row + 1};${skip + 1}H${line.slice(skip)}\x1b[K`;
-        if (wantArt !== shownArt || !wantArt) output += `\x1b[${row + 1};1H${' '.repeat(skip)}`;
-      } else {
-        output += `\x1b[${row + 1};1H${line}\x1b[K`;
-      }
-    });
-    if (box && cover && wantArt !== shownArt) output += `\x1b[${box.row + 1};${box.col + 1}H${itermImage(cover, box.cols, box.rows)}`;
-    shownArt = wantArt;
+    const pictures: Picture[] = [];
+    if (box && cover) pictures.push({ url: coverUrl, row: box.row, col: box.col, rows: box.rows, cols: box.cols, data: cover });
+    for (const item of screen.rowArt) {
+      const data = thumb(item.url);
+      if (data) pictures.push({ url: item.url, row: item.row, col: item.col, rows: 2, cols: ROW_ART_COLS, data });
+    }
+    const painted = paintScreen(art, screen.lines, pictures, shownArt, repaint);
+    shownArt = painted.shown;
+    repaint = false;
+    const output = painted.output;
     stdout.write(output);
   }
 
   function notify(text: string): void {
     model.notice = text;
     if (noticeTimer) clearTimeout(noticeTimer);
+  if (thumbTimer) clearTimeout(thumbTimer);
     noticeTimer = setTimeout(() => {
       model.notice = null;
       draw();
@@ -475,6 +513,8 @@ export async function runTui({ port, t, paint, mouse, art }: TuiOptions): Promis
 
   function onSession(session: Session): void {
     model.session = session;
+    // A song's menu acts on the selected line: when that line is no longer that song, the menu goes.
+    if (model.menu && menuSong && songAtCursor() !== menuSong) model.menu = null;
     if (session.player) setClock(session.player);
     if (session.link === 'connected' && session.player) {
       if (!playlistsLoaded) {
@@ -558,8 +598,10 @@ export async function runTui({ port, t, paint, mouse, art }: TuiOptions): Promis
   /** How many lines of the list in use are on screen: what Page Up and Page Down move by. */
   function pageSize(): number {
     if (model.focus === 'lyrics') return Math.max(1, lyricsRoom - 1);
-    const heights = listHeights(stdout.rows || 24, model.results !== null || !!model.page, model.filters.length > 0, upcoming(model.session.player).length, model.playlists.length);
-    return Math.max(1, model.focus === 'page' ? heights.results : heights[model.focus]);
+    // With small covers a line is two rows tall.
+    const per = model.rowArt ? 2 : 1;
+    const heights = listHeights(stdout.rows || 24, model.results !== null || !!model.page, model.filters.length > 0, upcoming(model.session.player).length * per, model.playlists.length * per);
+    return Math.max(1, Math.floor((model.focus === 'page' ? heights.results : heights[model.focus]) / per));
   }
 
   /** The playlist or result line the cursor is on (not for the queue). */
@@ -605,11 +647,101 @@ export async function runTui({ port, t, paint, mouse, art }: TuiOptions): Promis
     }
   }
 
+  // ------------------------------------------------------------ the mouse
+
+  /** As if that key had been pressed: what a click on a key hint or on a line of a menu does. */
+  function press(key: string): void {
+    onKey(key === 'enter' || key === 'escape' || key === 'tab' ? { name: key } : { char: key });
+  }
+
+  /** The song on the selected line, by its id; '' when the line is not a song. */
+  function songAtCursor(): string {
+    if (model.focus === 'queue') return upcoming(model.session.player)[model.cursor.queue]?.videoId ?? '';
+    return currentEntry()?.videoId ?? '';
+  }
+
+  /** "menu" at the top: everything that otherwise only has a key, and the way back out of what is open. */
+  function openMenu(): void {
+    menuSong = '';
+    const items: Array<{ label: string; key: string }> = [];
+    if (model.results !== null || model.searching) items.push({ label: t('Close the search'), key: 'escape' });
+    else if (model.page && pageStack.length > 1) items.push({ label: t('Back'), key: 'escape' });
+    items.push(
+      { label: t('Search'), key: '/' },
+      { label: pageStack.length > 0 ? t('Close Browse') : t('Browse'), key: 'b' },
+      { label: model.lyrics ? t('Hide the lyrics') : t('Show the lyrics'), key: 'L' },
+      ...(art !== 'none' ? [{ label: model.rowArt ? t('Plain lines, without covers') : t('A small cover on every line'), key: 'c' }] : []),
+      // Both are also at the right of the "Up next" title, where a narrow screen has no room for them.
+      ...(typeof model.session.player?.autoplay === 'boolean' ? [{ label: model.session.player.autoplay ? t('Turn autoplay off') : t('Turn autoplay on'), key: 't' }] : []),
+      ...(upcoming(model.session.player).some((item) => !item.automix) ? [{ label: t('Clear the queue'), key: 'C' }] : []),
+      { label: t('Reload'), key: 'g' },
+      { label: t('Keys'), key: '?' },
+      { label: t('Quit'), key: 'q' },
+      { label: t('Close'), key: '' },
+    );
+    model.menu = { title: t('menu'), cursor: 0, items };
+  }
+
+  /** ⋯ on a song's line: selects that line and lists what can be done with the song. */
+  function openSongMenu(list: Focus, index: number): void {
+    model.focus = list;
+    model.cursor[list] = index;
+    const queued = list === 'queue' ? upcoming(model.session.player)[index] : undefined;
+    const entry = list === 'queue' ? undefined : currentEntry();
+    const title = queued?.title ?? entry?.title;
+    if (!title || !songAtCursor()) return;
+    const items = [{ label: t('Play'), key: 'enter' }];
+    if (entry) items.push({ label: t('Play next'), key: 'a' });
+    items.push({ label: t('Add to a playlist…'), key: 'A' }, { label: t('Go to the album'), key: 'o' }, { label: t('Go to the artist'), key: 'O' });
+    if (entry?.kind === 'track' && entry.playlistId) items.push({ label: t('Play the whole playlist'), key: 'P' });
+    if (queued && !queued.automix) items.push({ label: t('Remove from the queue'), key: 'd' });
+    items.push({ label: t('Close'), key: '' });
+    menuSong = songAtCursor();
+    model.menu = { title, items, cursor: 0 };
+  }
+
+  /** Chooses a line of the open menu: the menu closes and the line's key, if it has one, is pressed. */
+  function pickMenu(index: number): void {
+    const item = model.menu?.items[index];
+    model.menu = null;
+    if (item?.key) press(item.key);
+  }
+
+  /** Keys while a menu is open: only choosing and closing. */
+  function onMenuKey(name: string): void {
+    const menu = model.menu;
+    if (!menu) return;
+    const last = Math.max(0, menu.items.length - 1);
+    if (name === 'escape') model.menu = null;
+    else if (name === 'up' || name === 'k') menu.cursor = Math.max(0, menu.cursor - 1);
+    else if (name === 'down' || name === 'j') menu.cursor = Math.min(last, menu.cursor + 1);
+    else if (name === 'home') menu.cursor = 0;
+    else if (name === 'end') menu.cursor = last;
+    else if (name === 'enter') pickMenu(menu.cursor);
+  }
+
   /** Does what a click on the screen asked for. */
   function perform(action: Action): void {
+    if (action.type === 'key') {
+      // Approving the Chrome extension takes the y key itself: a click never does it.
+      if (model.session.link === 'pairing' && /^[yYnN]$/.test(action.key)) return;
+      press(action.key);
+      return;
+    }
+    if (action.type === 'pick') {
+      pickMenu(action.index);
+      return;
+    }
     const player = model.session.player;
     if (!player) return;
     switch (action.type) {
+      case 'menu':
+        if (model.menu) model.menu = null;
+        else openMenu();
+        break;
+      case 'more':
+        openSongMenu(action.list, action.index);
+        break;
       case 'toggle':
         run('playPause');
         break;
@@ -634,6 +766,9 @@ export async function runTui({ port, t, paint, mouse, art }: TuiOptions): Promis
         break;
       case 'volumeDown':
         run('volumeBy', { delta: -5 });
+        break;
+      case 'volume':
+        run('setVolume', { volume: Math.round(action.ratio * 100) });
         break;
       case 'seek': {
         const duration = player.track?.durationSec ?? 0;
@@ -693,11 +828,65 @@ export async function runTui({ port, t, paint, mouse, art }: TuiOptions): Promis
     else if (name === 'enter') void choose(chooser.cursor);
   }
 
-  function onMouse(key: { mouse: 'press' | 'wheelUp' | 'wheelDown'; row: number; col: number }): void {
-    if (model.typing !== null || model.help || !model.session.player) return;
+  /** The value under the pointer while a bar is dragged: the bar's columns stand for the whole song, or for the volume from 0 to 100. */
+  function scrubTo(col: number): void {
+    if (!scrub) return;
+    const size = Math.max(1, scrub.to - scrub.from);
+    if (scrub.kind === 'seek') {
+      const duration = model.session.player?.track?.durationSec ?? 0;
+      scrub.value = Math.max(0, Math.min(1, (col - scrub.from + 0.5) / size)) * duration;
+    } else {
+      // A column stands for its right edge: the last is full volume, anything left of the bar is silence.
+      scrub.value = Math.round(Math.max(0, Math.min(1, (col - scrub.from + 1) / size)) * 100);
+    }
+  }
+
+  function onMouse(key: { mouse: 'press' | 'drag' | 'release' | 'wheelUp' | 'wheelDown'; row: number; col: number }): void {
+    if (key.mouse === 'drag' || key.mouse === 'release') {
+      // Only the two bars are dragged: the bar follows the pointer, and the player follows when the button comes up.
+      if (!scrub) return;
+      scrubTo(key.col);
+      if (key.mouse === 'release') {
+        const { kind, value } = scrub;
+        scrub = null;
+        if (kind === 'volume') {
+          run('setVolume', { volume: value });
+        } else if (model.session.player?.track?.durationSec) {
+          clock.position = value;
+          clock.at = Date.now();
+          run('seek', { positionSec: Math.round(value * 10) / 10 });
+        }
+      }
+      draw();
+      return;
+    }
+    scrub = null; // a new press: whatever was being dragged is over
     if (key.mouse === 'press') {
-      const action = actionAt(hits, key.row, key.col);
-      if (action) perform(action);
+      // A click anywhere closes the help; otherwise it does what is under it.
+      // (While the search box is open, or before the player is there, only the key hints are.)
+      if (model.help) {
+        model.help = false;
+      } else {
+        let action = actionAt(hits, key.row, key.col);
+        if (model.typing !== null && !(action?.type === 'key' && (action.key === 'enter' || action.key === 'escape'))) {
+          // A click anywhere else closes the search box; what was clicked still happens ("search" itself only closes it).
+          model.typing = null;
+          if (action?.type === 'key' && action.key === '/') action = null;
+        }
+        if (action?.type === 'seek' || action?.type === 'volume') {
+          // Pressing on a bar takes hold of it; the player follows when the button comes up.
+          const kind = action.type;
+          const bar = hits.filter((entry) => entry.row === key.row && entry.action.type === kind);
+          scrub = { kind, from: Math.min(...bar.map((entry) => entry.from)), to: Math.max(...bar.map((entry) => entry.to)), value: kind === 'seek' ? model.positionSec : (model.session.player?.volume ?? 0) };
+          scrubTo(key.col);
+        } else if (action) {
+          perform(action);
+        }
+      }
+    } else if (model.typing !== null || model.help || !model.session.player) {
+      return;
+    } else if (model.menu) {
+      model.menu.cursor = Math.max(0, Math.min(model.menu.items.length - 1, model.menu.cursor + (key.mouse === 'wheelUp' ? -1 : 1)));
     } else if (model.chooser) {
       model.chooser.cursor = Math.max(0, Math.min(model.chooser.choices.length - 1, model.chooser.cursor + (key.mouse === 'wheelUp' ? -3 : 3)));
     } else {
@@ -732,6 +921,11 @@ export async function runTui({ port, t, paint, mouse, art }: TuiOptions): Promis
     }
     if (model.help) {
       if (name === 'escape' || name === '?' || name === 'enter') model.help = false;
+      draw();
+      return;
+    }
+    if (model.menu) {
+      onMenuKey(name);
       draw();
       return;
     }
@@ -801,6 +995,16 @@ export async function runTui({ port, t, paint, mouse, art }: TuiOptions): Promis
         lyricsFor = '';
         try {
           saveConfig({ lyrics: !!model.lyrics });
+        } catch {
+          // Not being able to remember it is no reason to stop.
+        }
+        break;
+      case 'c':
+        // Small covers on every line, or plain lines; remembered for the next time.
+        if (art === 'none') break;
+        model.rowArt = !model.rowArt;
+        try {
+          saveConfig({ covers: model.rowArt });
         } catch {
           // Not being able to remember it is no reason to stop.
         }
@@ -918,13 +1122,14 @@ export async function runTui({ port, t, paint, mouse, art }: TuiOptions): Promis
     if (restored) return;
     restored = true;
     // Stop mouse reports, show the cursor, leave the alternate screen (which also drops the picture).
-    stdout.write('\x1b[?1000l\x1b[?1006l\x1b[?25h\x1b[?1049l');
+    stdout.write((art === 'kitty' ? KITTY_CLEAR : '') + '\x1b[?1002l\x1b[?1000l\x1b[?1006l\x1b[?25h\x1b[?1049l');
     if (stdin.isTTY) stdin.setRawMode(false);
     stdin.pause();
   }
 
   stdout.write('\x1b[?1049h\x1b[?25l'); // alternate screen, hide the cursor
-  if (mouse) stdout.write('\x1b[?1000h\x1b[?1006h'); // report clicks and the wheel, with coordinates as numbers
+  // Report clicks, the wheel, and the pointer moving with a button held (for dragging), with coordinates as numbers.
+  if (mouse) stdout.write('\x1b[?1000h\x1b[?1002h\x1b[?1006h');
   stdin.setRawMode(true);
   stdin.setEncoding('utf8');
   stdin.resume();
@@ -932,7 +1137,8 @@ export async function runTui({ port, t, paint, mouse, art }: TuiOptions): Promis
     for (const key of parseKeys(data)) onKey(key);
   });
   stdout.on('resize', () => {
-    shownArt = ''; // the terminal reflows on a resize; draw the picture again
+    // The terminal reflows on a resize: nothing on screen is where it was, so everything is drawn afresh.
+    repaint = true;
     draw();
   });
   process.on('exit', restore);
@@ -953,6 +1159,7 @@ export async function runTui({ port, t, paint, mouse, art }: TuiOptions): Promis
 
   clearInterval(tick);
   if (noticeTimer) clearTimeout(noticeTimer);
+  if (thumbTimer) clearTimeout(thumbTimer);
   stopWatching();
   link.dispose();
   restore();

@@ -17,6 +17,8 @@ export interface Config {
   port?: number;
   /** Whether the full-screen player shows the lyrics. */
   lyrics?: boolean;
+  /** Whether the full-screen player shows a small cover on every line, where the terminal can. Left out: yes. */
+  covers?: boolean;
 }
 
 export interface Cache {
@@ -50,6 +52,7 @@ export function loadConfig(): Config {
   if (raw.language === 'en' || raw.language === 'ko' || raw.language === 'auto') config.language = raw.language;
   if (isPort(raw.port)) config.port = raw.port;
   if (typeof raw.lyrics === 'boolean') config.lyrics = raw.lyrics;
+  if (typeof raw.covers === 'boolean') config.covers = raw.covers;
   return config;
 }
 
